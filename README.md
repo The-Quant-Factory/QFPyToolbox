@@ -1,7 +1,7 @@
 # QFPyToolbox
 
 [![CI](https://github.com/lemahdi/QFPyToolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/lemahdi/QFPyToolbox/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)](https://www.python.org)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)](https://www.python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A Pythonic data and utilities toolbox — Python equivalent of [`MyJuliaToolbox.jl`](https://github.com/lemahdi/MyJuliaToolbox.jl).
@@ -31,7 +31,7 @@ pip install qfpytoolbox
 # With MinIO / S3-compatible object store support
 pip install "qfpytoolbox[minio]"
 
-# With PDF extraction (Python 3.10+, CPU torch is enough)
+# With PDF extraction (CPU torch is enough)
 pip install "qfpytoolbox[pdf]" --extra-index-url https://download.pytorch.org/whl/cpu
 
 # Development
@@ -267,7 +267,6 @@ All public symbols except `qfpytoolbox.pdf` (an optional extra) are also re-expo
 
 | Python | Status |
 |---|---|
-| 3.9 | ✅ Supported |
 | 3.10 | ✅ Supported |
 | 3.11 | ✅ Supported |
 | 3.12 | ✅ Supported |

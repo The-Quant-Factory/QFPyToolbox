@@ -69,7 +69,9 @@ class LayoutDetector:
         labels = self.model.config.id2label
         regions = [
             Region(labels[int(label)], tuple(value / scale for value in box), float(score))
-            for label, box, score in zip(found["labels"].tolist(), found["boxes"].tolist(), found["scores"].tolist())
+            for label, box, score in zip(
+                found["labels"].tolist(), found["boxes"].tolist(), found["scores"].tolist(), strict=False
+            )
         ]
         regions = _drop_nested(regions)
         for region in regions:

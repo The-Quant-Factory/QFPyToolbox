@@ -115,7 +115,7 @@ def _pixel_rules(plane, need: int, thick: int) -> list[list[int]]:
     groups: list[list[int]] = []
     for index, row in enumerate(plane):
         changes = numpy.flatnonzero(numpy.diff(numpy.concatenate(([0], row.astype(numpy.int8), [0]))))
-        for start, end in zip(changes[::2], changes[1::2]):
+        for start, end in zip(changes[::2], changes[1::2], strict=False):
             if end - start < need:
                 continue
             for group in groups:
