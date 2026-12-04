@@ -16,7 +16,7 @@ This file provides guidance to Claude AI when working with this repository.
 | `qfpytoolbox.utils` | Date utilities and DataFrame comparison |
 | `qfpytoolbox.parameters` | JSON-backed typed configuration management |
 | `qfpytoolbox.dataset` | Typed dataset persistence (Arrow/CSV + JSON) |
-| `qfpytoolbox.pdf` | PDF extraction to an `iDataSet` (optional `[pdf]` extra, Python 3.10+) |
+| `qfpytoolbox.pdf` | PDF extraction to an `iDataSet` (optional `[pdf]` extra) |
 
 ---
 

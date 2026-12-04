@@ -126,7 +126,7 @@ def _anchor_cells(cells: list[Cell], phrases: list[Phrase], rows: int, cols: int
     in_cells = Counter(text for text in texts if text)
     in_page = Counter(phrase.text for phrase in phrases)
     pending = []
-    for cell, target in zip(cells, texts):
+    for cell, target in zip(cells, texts, strict=False):
         if not target:
             continue
         if in_cells[target] == 1 and in_page[target] == 1:

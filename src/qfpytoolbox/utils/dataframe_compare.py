@@ -152,7 +152,7 @@ def compare_dataframes(
     right2["__occ__"] = _occurrence_index(right2, rkeys)
 
     # -- align right keys to left key names -----------------------------------
-    rename = {rk: lk for lk, rk in zip(lkeys, rkeys) if lk != rk}
+    rename = {rk: lk for lk, rk in zip(lkeys, rkeys, strict=False) if lk != rk}
     if rename:
         right2 = right2.rename(columns=rename)
     all_rkeys_as_lkeys = lkeys  # after rename

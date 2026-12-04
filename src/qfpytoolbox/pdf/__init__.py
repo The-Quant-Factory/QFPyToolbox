@@ -1,6 +1,6 @@
 """PDF extraction: text, tables, charts and pictures, element by element, with where each came from.
 
-Needs the ``pdf`` extra (``pip install "qfpytoolbox[pdf]"``, Python 3.10 or later)::
+Needs the ``pdf`` extra (``pip install "qfpytoolbox[pdf]"``)::
 
     from qfpytoolbox.pdf import PdfExtractionParameters, extract_pdf, table_frame
 

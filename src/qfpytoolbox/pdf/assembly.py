@@ -152,7 +152,11 @@ def _same_header(first: Grid, second: Grid, rows: int) -> bool:
     """Return True when the next page prints the header again: 85% of its cells equal."""
     if rows <= 0 or len(first) < rows or len(second) < rows:
         return False
-    pairs = [(a.strip(), b.strip()) for row_a, row_b in zip(first[:rows], second[:rows]) for a, b in zip(row_a, row_b)]
+    pairs = [
+        (a.strip(), b.strip())
+        for row_a, row_b in zip(first[:rows], second[:rows], strict=False)
+        for a, b in zip(row_a, row_b, strict=False)
+    ]
     return bool(pairs) and sum(a == b for a, b in pairs) >= 0.85 * len(pairs)
 
 

@@ -68,7 +68,7 @@ class TableStructureModel:
             outputs, threshold=self.threshold, target_sizes=[(crop.height, crop.width)]
         )[0]
         boxes: dict[str, list] = {}
-        for label, box in zip(found["labels"].tolist(), found["boxes"].tolist()):
+        for label, box in zip(found["labels"].tolist(), found["boxes"].tolist(), strict=False):
             points = (crop_box[0] / scale + box[0] / scale, crop_box[1] / scale + box[1] / scale,
                       crop_box[0] / scale + box[2] / scale, crop_box[1] / scale + box[3] / scale)  # fmt: skip
             boxes.setdefault(self.model.config.id2label[label], []).append(points)

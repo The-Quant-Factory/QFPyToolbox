@@ -96,7 +96,7 @@ class OcrEngine:
         if not run["txts"] or run["word_results"] is None:
             return [], dict(EMPTY_CHECK)
         check = dict(run["check"])
-        lines = [(box, _items(line)) for box, line in zip(run["boxes"], run["word_results"])]
+        lines = [(box, _items(line)) for box, line in zip(run["boxes"], run["word_results"], strict=False)]
         gaps = self._numbers_in_gaps(image, lines) if self.script == "arabic" else {}
         if self.script == "arabic":
             check["numbers_reread"] = sum(status == "digits_pass" for v in gaps.values() for _, _, status in v)
@@ -177,7 +177,7 @@ class OcrEngine:
             self._second_reader = _NumberChecker()
         second = self._second_reader.read(grey, [crop_box for _, _, _, crop_box in found])
         out: dict[int, list] = {}
-        for (index, text, score, (c0, y0, c1, y1)), (other, other_score) in zip(found, second):
+        for (index, text, score, (c0, y0, c1, y1)), (other, other_score) in zip(found, second, strict=False):
             parts = _without_waw(text)
             agree = _number_tokens(parts) == _number_tokens(_without_waw(other))
             if agree and min(score, other_score) >= DIGITS_TRUSTED:
@@ -219,7 +219,7 @@ def text_of_run(run: dict) -> str:
         return ""
     items = sorted(
         (min(p[1] for p in box), min(p[0] for p in box), max(p[1] for p in box) - min(p[1] for p in box), text)
-        for box, text in zip(run["boxes"], run["txts"])
+        for box, text in zip(run["boxes"], run["txts"], strict=False)
     )
     lines: list[list] = []
     for top, left, height, text in items:
@@ -331,7 +331,7 @@ def _connected_shapes(ink):
 
     height, width = ink.shape
     seen = numpy.zeros_like(ink)
-    for y0, x0 in zip(*numpy.nonzero(ink)):
+    for y0, x0 in zip(*numpy.nonzero(ink), strict=False):
         if seen[y0, x0]:
             continue
         stack, pixels = [(y0, x0)], []

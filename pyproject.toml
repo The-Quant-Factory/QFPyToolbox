@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Python equivalent of MyJuliaToolbox.jl — data I/O, media abstractions, async logging, date utilities, and dataset management"
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.9,<3.14"
+requires-python = ">=3.10,<3.14"
 authors = [{ name = "Mahdi Akkouh" }]
 keywords = ["dataframe", "io", "media", "arrow", "csv", "sqlite", "logging", "dataset", "parameters"]
 classifiers = [
@@ -17,7 +17,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -36,19 +35,19 @@ dependencies = [
 minio = ["boto3>=1.26"]
 dev = ["pytest>=7.0", "ruff>=0.4", "mypy>=1.5", "pytest-cov>=4.0"]
 all = ["boto3>=1.26"]
-# PDF extraction (qfpytoolbox.pdf): Python 3.10+, about 2 GB with CPU torch. Not part of `all`.
+# PDF extraction (qfpytoolbox.pdf): about 2 GB with CPU torch. Not part of `all`.
 pdf = [
-    "pypdfium2>=4.30; python_version >= '3.10'",
-    "docling-parse>=4.0; python_version >= '3.10'",
-    "pdfplumber>=0.11; python_version >= '3.10'",
-    "pillow>=10.0; python_version >= '3.10'",
-    "numpy>=1.24; python_version >= '3.10'",
-    "torch>=2.4; python_version >= '3.10'",
-    "transformers>=4.56; python_version >= '3.10'",
-    "rapidocr>=3.0; python_version >= '3.10'",
-    "onnxruntime>=1.18; python_version >= '3.10'",
-    "easyocr>=1.7; python_version >= '3.10'",
-    "python-bidi>=0.4; python_version >= '3.10'",
+    "pypdfium2>=4.30",
+    "docling-parse>=4.0",
+    "pdfplumber>=0.11",
+    "pillow>=10.0",
+    "numpy>=1.24",
+    "torch>=2.4",
+    "transformers>=4.56",
+    "rapidocr>=3.0",
+    "onnxruntime>=1.18",
+    "easyocr>=1.7",
+    "python-bidi>=0.4",
 ]
 
 [project.urls]
@@ -62,7 +61,7 @@ packages = ["src/qfpytoolbox"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
@@ -77,6 +76,6 @@ markers = [
 ]
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 strict = true
 ignore_missing_imports = true

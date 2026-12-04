@@ -377,10 +377,10 @@ def _place_free_lines(table: _Table) -> list[list[int]]:
 def _cut_between(table: _Table, sequence: list[int], step: float | None) -> int | None:
     """Return the gap index cutting a run of lines between two rows: a ruling line, an indent or a clear gap."""
     lines = table.lines
-    gaps = [lines[b].top - lines[a].bottom for a, b in zip(sequence, sequence[1:])]
+    gaps = [lines[b].top - lines[a].bottom for a, b in zip(sequence, sequence[1:], strict=False)]
     ruled = [
         g
-        for g, (a, b) in enumerate(zip(sequence, sequence[1:]))
+        for g, (a, b) in enumerate(zip(sequence, sequence[1:], strict=False))
         if _ruled(table, lines[a].bottom - 1, lines[b].top + 1)
     ]
     if len(ruled) == 1:

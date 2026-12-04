@@ -79,7 +79,7 @@ def stacked_cuts(cells: list[list[Word]]) -> list[float]:
                 lines.append([word.top, word.bottom])
         if len(lines) > len(best) + 1:
             best = lines
-    return [(above[1] + below[0]) / 2 for above, below in zip(best, best[1:])]
+    return [(above[1] + below[0]) / 2 for above, below in zip(best, best[1:], strict=False)]
 
 
 def split_rows(rows_cells: list[list[list[Word] | None]]) -> list[tuple[int, tuple[float, float] | None]]:
