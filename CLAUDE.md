@@ -16,6 +16,7 @@ This file provides guidance to Claude AI when working with this repository.
 | `qfpytoolbox.utils` | Date utilities and DataFrame comparison |
 | `qfpytoolbox.parameters` | JSON-backed typed configuration management |
 | `qfpytoolbox.dataset` | Typed dataset persistence (Arrow/CSV + JSON) |
+| `qfpytoolbox.pdf` | PDF extraction to an `iDataSet` (optional `[pdf]` extra, Python 3.10+) |
 
 ---
 
@@ -32,16 +33,26 @@ src/qfpytoolbox/
 │   ├── dataframes.py        # read_dataframe, write_dataframe
 │   ├── arrow_tables.py      # read_arrow_table, write_arrow_table (lossless pyarrow.Table I/O)
 │   └── logger.py            # AsyncLogger, LogRecord, log_* helpers
-└── utils/
-    ├── __init__.py
-    ├── dates.py             # date2int, int2date, yearfrac, add_days_convention
-    └── dataframe_compare.py # compare_dataframes, DataFrameComparisonResult
+├── utils/
+│   ├── __init__.py
+│   ├── dates.py             # date2int, int2date, yearfrac, add_days_convention
+│   └── dataframe_compare.py # compare_dataframes, DataFrameComparisonResult
+└── pdf/                     # optional [pdf] extra; heavy imports stay inside functions
+    ├── extractor.py         # extract_pdf, PdfExtractor (inputs, limits, cache, page loop)
+    ├── parameters.py        # PdfExtractionParameters (iParameters)
+    ├── document.py          # ExtractedDocument (iDataSet), table_frame, to_markdown
+    ├── pages.py             # one page: words (text layer or OCR), regions, elements
+    ├── assembly.py          # units, reading order, tables joined over page breaks
+    ├── text_layer.py        # docling-parse in a child process with time limits; pdfium fallback
+    ├── models.py            # pinned model revisions, device, CPU budget
+    └── ...                  # layout, ocr, orientation, tables, grid, refill, header_check, labels
 
 tests/
 ├── io/                      # Tests for io sub-package
 ├── utils/                   # Tests for utils sub-package
 ├── parameters/              # Tests for parameters module
-└── dataset/                 # Tests for dataset module
+├── dataset/                 # Tests for dataset module
+└── pdf/                     # PDF tests; model tests need QFPYTOOLBOX_PDF_MODELS=1; test PDFs: tests/pdf/CORPUS.md
 ```
 
 ---

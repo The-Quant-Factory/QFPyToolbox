@@ -44,3 +44,50 @@ jobs:
         with:
           name: coverage-report
           path: coverage.xml
+
+  pdf:
+    name: PDF extraction (Python 3.12, CPU)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HF_HOME: ${{ github.workspace }}/.hf
+      QFPYTOOLBOX_PDF_MODELS: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package with dev + pdf extras (CPU torch)
+        run: pip install -e ".[dev,pdf]" --extra-index-url https://download.pytorch.org/whl/cpu
+
+      # The key changes with the model pins in models.py, so a new pin downloads the new weights.
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: |
+            .hf
+            ~/.EasyOCR
+          key: pdf-models-${{ hashFiles('src/qfpytoolbox/pdf/models.py') }}
+
+      # Third-party test PDFs are not stored in the repository: they are downloaded from their publishers and
+      # checked against the checksums pinned in tests/pdf/fetch_corpus.py, into the folder the tests read
+      # (~/.local/share/qfpytoolbox/pdf-test-corpus). The cache keeps the last good copies, so a publisher link
+      # that breaks later does not break CI; a file that is missing only skips its tests.
+      - name: Cache the PDF test files
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/qfpytoolbox/pdf-test-corpus
+          key: pdf-test-corpus-${{ hashFiles('tests/pdf/fetch_corpus.py') }}
+          restore-keys: pdf-test-corpus-
+
+      - name: Download the PDF test files
+        run: python tests/pdf/fetch_corpus.py
+
+      - name: Run PDF tests
+        run: pytest tests/pdf -v

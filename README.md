@@ -18,6 +18,7 @@ A Pythonic data and utilities toolbox — Python equivalent of [`MyJuliaToolbox.
 - **DataFrame comparison** — Cell-level comparison with numeric tolerances, type checking, missing-value handling, and per-column precision
 - **Parameters** — JSON-backed configuration with `iParameters`, typed round-trip serialisation, and media-aware `read_parameters`/`write_parameters`
 - **Datasets** — Typed dataset persistence with `iDataSet`: DataFrames as Arrow/CSV, metadata as JSON, archive and MinIO I/O
+- **PDF extraction** (optional `[pdf]` extra) — Text, tables, charts and pictures of a PDF as an `iDataSet`, element by element, with a confidence and its reasons for every table; scans and Arabic read by OCR
 
 ---
 
@@ -29,6 +30,9 @@ pip install qfpytoolbox
 
 # With MinIO / S3-compatible object store support
 pip install "qfpytoolbox[minio]"
+
+# With PDF extraction (Python 3.10+, CPU torch is enough)
+pip install "qfpytoolbox[pdf]" --extra-index-url https://download.pytorch.org/whl/cpu
 
 # Development
 pip install "qfpytoolbox[dev]"
@@ -222,6 +226,23 @@ write_dataset(store, ds)
 loaded = read_dataset(MyDataSet, store)
 ```
 
+### PDF Extraction
+
+```python
+from qfpytoolbox import write_dataset
+from qfpytoolbox.pdf import PdfExtractionParameters, PdfExtractor, table_frame, to_markdown
+
+extractor = PdfExtractor(PdfExtractionParameters(device="cpu", cache_dir="~/.cache/qfpytoolbox-pdf"))
+document = extractor.extract("report.pdf")   # also bytes, FileSystemMedia or MinIOMedia
+document.pages                                 # page, kind (text / scanned / blank), angle, script, review reasons
+document.elements                              # text blocks, tables, charts, pictures in reading order
+table_frame(document, "p3-t1")                 # one table as a DataFrame
+write_dataset("out/report", document)          # three Arrow tables and a JSON file
+```
+
+Values always come from the PDF's own words (or OCR word boxes for scans); the models only find where things are.
+Files over 5 MiB or 2000 pages are refused by default (`max_file_bytes`, `max_pages`).
+
 ---
 
 ## Module Overview
@@ -236,8 +257,9 @@ loaded = read_dataset(MyDataSet, store)
 | `qfpytoolbox.utils.dataframe_compare` | `compare_dataframes`, `DataFrameComparisonResult` |
 | `qfpytoolbox.parameters` | `iParameters`, `parameters_from_dict`, `parameters_from_json`, `read_parameters`, `write_parameters` |
 | `qfpytoolbox.dataset` | `iDataSet`, `LoadedDataSet`, `write_dataset`, `read_dataset`, `nonpersisted_fields` |
+| `qfpytoolbox.pdf` | `extract_pdf`, `PdfExtractor`, `PdfExtractionParameters`, `ExtractedDocument`, `PdfRejected`, `table_frame`, `to_markdown` (`[pdf]` extra) |
 
-All public symbols are also re-exported from the top-level `qfpytoolbox` package.
+All public symbols except `qfpytoolbox.pdf` (an optional extra) are also re-exported from the top-level `qfpytoolbox` package.
 
 ---
 
