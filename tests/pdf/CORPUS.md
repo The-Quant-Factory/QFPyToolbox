@@ -1,6 +1,6 @@
 # PDF test files
 
-The end-to-end tests in `test_extraction_models.py` read six real documents. They are third-party files, so they
+The end-to-end tests in `test_extraction_models.py` read eight real documents. They are third-party files, so they
 are **never stored or redistributed by this repository**: `tests/pdf/fetch_corpus.py` downloads each one from its
 original publisher and keeps it only when its SHA-256 matches the checksum pinned there. GitHub links are pinned to
 a commit, so they do not change.
@@ -30,5 +30,7 @@ QFPYTOOLBOX_PDF_MODELS=1 pytest tests/pdf -v             # loads the models; a m
 | `insee__IR34_chomage_4T2024.pdf` | an upright multi-column page keeps angle 0 | INSEE, Informations Rapides n° 34 (Feb. 2025) | Licence Ouverte 2.0 |
 | `worldbank__mena_spring2024_AR.pdf` | Arabic table printed sideways (p. 18); glyph names and a high-confidence Arabic table (p. 22); a born-digital page turned into a scan | World Bank, MENA Economic Update, Spring 2024 (Arabic) | CC BY 3.0 IGO |
 | `worldbank__yemen_2025_b.pdf` | text layer with wrong digits, read by OCR (p. 24) | World Bank, Yemen economic report 2025 (Arabic) | CC BY 3.0 IGO |
+| `hcp__questions_recensement_2024_AR.pdf` | Arabic text layer with two-letter shapes split (pp. 3, 5): Arabic words read again by OCR | Haut-Commissariat au Plan (Morocco), *Les questions du Recensement de 2024* | [hcp.ma conditions of use](https://www.hcp.ma/Conditions-generales-d-utilisation-Version-1-0_a2194.html) |
+| `hcp__resultats_rgph2024_AR.pdf` | Arabic text layer with a wrong character map (yeh read as a tanwin, p. 3); the text layer's numbers kept when its Arabic is read by OCR (p. 8) | Haut-Commissariat au Plan (Morocco), *Résultats du RGPH 2024* (Arabic slides) | [hcp.ma conditions of use](https://www.hcp.ma/Conditions-generales-d-utilisation-Version-1-0_a2194.html) |
 
 The download links and checksums live in `fetch_corpus.py`, the single source of truth.

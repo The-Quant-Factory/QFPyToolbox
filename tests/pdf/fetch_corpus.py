@@ -86,6 +86,18 @@ CORPUS = [
         "5cb304d8cd61506f4cfff2d2a68ed21249f4aeca8a6818b69ccc0f8ba6b6c685",
         "World Bank, CC BY 3.0 IGO",
     ),
+    TestFile(
+        "hcp__questions_recensement_2024_AR.pdf",
+        "https://www.hcp.ma/file/241672/",
+        "39c0547dea0bbc9628618a355f7ab61945d760038ccc4e32ea085744e751e983",
+        "Haut-Commissariat au Plan (Morocco), conditions of use of hcp.ma",
+    ),
+    TestFile(
+        "hcp__resultats_rgph2024_AR.pdf",
+        "https://www.hcp.ma/file/242676/",
+        "5264b15ea40d661921092a758d67f01e77cc0a15c6cc958327d470d75dd33626",
+        "Haut-Commissariat au Plan (Morocco), conditions of use of hcp.ma",
+    ),
 ]
 
 

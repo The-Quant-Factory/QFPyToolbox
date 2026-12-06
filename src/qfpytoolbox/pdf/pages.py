@@ -5,6 +5,9 @@
 - A page whose text layer carries digits the printed page does not show is read by OCR too: up to 8 number words
   are read back from the render, and the text layer is not trusted when 3 or more of the confident reads (and 40%
   or more of them) disagree.
+- A page whose Arabic text layer is damaged (a font's broken map to Unicode, see
+  :mod:`~qfpytoolbox.pdf.arabic_damage`) has its Arabic words read again by OCR; the text layer keeps its numbers
+  and Latin words. Every page records the Arabic damage of the words it kept.
 - Each page is rendered at 2 pixels per point, less when that would exceed the pixel cap.
 - Tables go through :func:`~qfpytoolbox.pdf.tables.read_table`; charts keep their printed words (their values are
   not read); pictures keep the text read inside them.
@@ -17,6 +20,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from qfpytoolbox.pdf.arabic_damage import ArabicDamage, arabic_damage, merge_reread, needs_reread
 from qfpytoolbox.pdf.assembly import Element, find_units, grid_text
 from qfpytoolbox.pdf.geometry import Box, join_words, words_inside
 from qfpytoolbox.pdf.header_check import image_rulings, ruling_segments
@@ -55,6 +59,7 @@ class PageContext:
     scripts: dict[int, str]
     models: PdfModels
     max_page_pixels: int
+    file_arabic_damage: ArabicDamage = ArabicDamage()  # the text layer's, over every page read
 
 
 @dataclass
@@ -68,6 +73,7 @@ class PageResult:
     angle: int = 0
     script: str = ""
     words_from: str = "pdf_text"
+    arabic_damage: float | None = None  # share of the kept Arabic words that cannot be whole words; None: no Arabic
     review_reasons: list[str] = field(default_factory=list)
     elements: list[Element] = field(default_factory=list)
 
@@ -153,6 +159,22 @@ def _page_words(context: PageContext, page_number: int, result: PageResult, imag
             result.review_reasons.append("text layer digits differ from the printed page: read by OCR")
             return found
         result.review_reasons.append("text layer digits differ from the printed page")
+    return _reread_damaged_arabic(context, page_number, result, words)
+
+
+def _reread_damaged_arabic(context: PageContext, page_number: int, result: PageResult, words: list[Word]) -> list[Word]:
+    """Return a text page's words, its damaged Arabic words replaced by OCR's when that lowers the damage."""
+    before = arabic_damage(word.text for word in words)
+    if not needs_reread(before, context.file_arabic_damage):
+        return words
+    image, scale = _render(context, page_number, OCR_SCALE_ARABIC)
+    merged = merge_reread(words, context.models.ocr("arabic").read_words(image, scale)[0])
+    damaged = f"Arabic text layer damaged ({100 * before.share:.1f}% of Arabic words)"
+    if arabic_damage(word.text for word in merged).share < before.share:
+        result.words_from += " + ocr"
+        result.review_reasons.append(f"{damaged}: Arabic words read by OCR")
+        return merged
+    result.review_reasons.append(f"{damaged}: OCR read it no better")
     return words
 
 
@@ -170,6 +192,8 @@ def read_page(context: PageContext, page_number: int) -> PageResult:
     if scale < SCALE:
         result.review_reasons.append(f"page rendered at {72 * scale:.0f} dpi to stay under the pixel limit")
     words = _page_words(context, page_number, result, image, scale)
+    damage = arabic_damage(word.text for word in words)
+    result.arabic_damage = round(damage.share, 4) if damage.words else None
     if result.kind == "blank":
         return result
     regions = split_side_by_side(context.models.layout_detector().detect(image, scale), words)

@@ -1,7 +1,9 @@
 """The result of an extraction: :class:`ExtractedDocument`, an :class:`~qfpytoolbox.dataset.iDataSet` saved with
 :func:`~qfpytoolbox.dataset.write_dataset` (three Arrow tables and a JSON file).
 
-- ``pages``: one row a page: ``page, kind, width_pt, height_pt, angle, script, words_from, review_reasons``.
+- ``pages``: one row a page: ``page, kind, width_pt, height_pt, angle, script, words_from, arabic_damage,
+  review_reasons``. ``arabic_damage`` is the share of the page's Arabic words that cannot be whole words (see
+  :mod:`~qfpytoolbox.pdf.arabic_damage`), empty for a page without Arabic.
 - ``elements``: one row an element, in reading order: ``element_id, page, last_page, element_type, label, x0, top,
   x1, bottom, text, title, units, units_from, confidence, confidence_reasons, words_from, in_review``.
   A table continued over a page break is one element from ``page`` to ``last_page``.
@@ -30,7 +32,9 @@ __all__ = [
     "to_markdown",
 ]
 
-PAGE_COLUMNS = ["page", "kind", "width_pt", "height_pt", "angle", "script", "words_from", "review_reasons"]
+PAGE_COLUMNS = [
+    "page", "kind", "width_pt", "height_pt", "angle", "script", "words_from", "arabic_damage", "review_reasons",
+]  # fmt: skip
 ELEMENT_COLUMNS = [
     "element_id", "page", "last_page", "element_type", "label", "x0", "top", "x1", "bottom", "text", "title",
     "units", "units_from", "confidence", "confidence_reasons", "words_from", "in_review",
@@ -66,7 +70,7 @@ def _page_row(page: PageResult) -> dict:
     """Return a page's row of the ``pages`` table."""
     return {"page": page.page, "kind": page.kind, "width_pt": page.width_pt, "height_pt": page.height_pt,
             "angle": page.angle, "script": page.script, "words_from": page.words_from,
-            "review_reasons": "; ".join(page.review_reasons)}  # fmt: skip
+            "arabic_damage": page.arabic_damage, "review_reasons": "; ".join(page.review_reasons)}  # fmt: skip
 
 
 def _element_row(element: Element) -> dict:

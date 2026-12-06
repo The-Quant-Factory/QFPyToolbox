@@ -23,6 +23,7 @@ from typing import Any
 
 import pandas as pd
 
+from qfpytoolbox.pdf.arabic_damage import ArabicDamage, arabic_damage
 from qfpytoolbox.pdf.assembly import assemble
 from qfpytoolbox.pdf.document import ExtractedDocument, build_document
 from qfpytoolbox.pdf.models import LAYOUT_MODELS, PdfModels, resolve_device
@@ -205,7 +206,7 @@ class PdfExtractor:
         stack.callback(document.close)
         language = _language(layer, numbers, scripts)
         return PageContext(upright, document, layer, language, len(document), angles, scripts, self.models,
-                           self.parameters.max_page_pixels)  # fmt: skip
+                           self.parameters.max_page_pixels, _file_arabic_damage(layer))  # fmt: skip
 
     def _angles_and_scripts(self, path: str, numbers: list[int], layer: TextLayer) -> tuple[dict, dict]:
         """Return each page's text angle, and each scanned page's script."""
@@ -295,6 +296,11 @@ def _temporary_copy(stack: contextlib.ExitStack, data: bytes) -> str:
         out.write(data)
     stack.callback(lambda: os.path.exists(path) and os.unlink(path))
     return path
+
+
+def _file_arabic_damage(layer: TextLayer) -> ArabicDamage:
+    """Return the Arabic damage of the text layer over every page read."""
+    return sum((arabic_damage(word.text for word in words) for words in layer.words.values()), ArabicDamage())
 
 
 def _language(layer: TextLayer, numbers: list[int], scripts: dict[int, str]) -> str:

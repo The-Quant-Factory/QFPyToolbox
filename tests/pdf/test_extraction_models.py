@@ -106,3 +106,34 @@ def test_arabic_scan_never_invents_a_number(extractor, corpus, tmp_path) -> None
     numbers = [cell for cell in scanned.table_cells["text"] if NUMBER.match(cell)]
     assert numbers, "the scanned table should give numbers"
     assert sum(cell in printed for cell in numbers) >= 0.95 * len(numbers)
+
+
+def _page_words(document, page: int) -> set[str]:
+    """Return the punctuation-free words of one page's elements."""
+    text = " ".join(document.elements.loc[document.elements["page"] == page, "text"])
+    return set(re.sub(r"[^\w\s]", " ", text).split())
+
+
+@pytest.mark.pdf_corpus
+def test_split_arabic_letter_pairs_are_read_again_by_ocr(extractor, corpus) -> None:
+    """A font whose two-letter shapes are mapped wrongly: أكت for أكثر, ي ف for في."""
+    extractor.parameters.pages = [3, 5]
+    document = extractor.extract(corpus("hcp__questions_recensement_2024_AR.pdf"))
+    for row in document.pages.itertuples(index=False):
+        assert row.words_from == "pdf_text + ocr"
+        assert "Arabic text layer damaged" in row.review_reasons
+        assert row.arabic_damage < 0.05
+    assert {"أكثر", "الأنترنيت", "الأخيرة", "في", "التي"} <= _page_words(document, 3)
+    assert not {"أكت", "الأكت"} & _page_words(document, 3)
+
+
+@pytest.mark.pdf_corpus
+def test_wrong_arabic_character_map_is_read_again_and_numbers_kept(extractor, corpus) -> None:
+    """A font mapping yeh to a tanwin and feh to a letter Arabic does not use; its digits are right."""
+    extractor.parameters.pages = [3, 8]
+    document = extractor.extract(corpus("hcp__resultats_rgph2024_AR.pdf"))
+    assert (document.pages["arabic_damage"] < 0.05).all()
+    assert {"أهداف", "تحديد", "الترابية"} <= _page_words(document, 3)
+    assert not {"أهداؾ", "تحدٌد"} & _page_words(document, 3)
+    text = " ".join(document.elements.loc[document.elements["page"] == 8, "text"])
+    assert all(number in text for number in ("-0,09", "0,13", "1,14", "2,06", "4,40"))
