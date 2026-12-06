@@ -234,13 +234,14 @@ from qfpytoolbox.pdf import PdfExtractionParameters, PdfExtractor, table_frame, 
 
 extractor = PdfExtractor(PdfExtractionParameters(device="cpu", cache_dir="~/.cache/qfpytoolbox-pdf"))
 document = extractor.extract("report.pdf")   # also bytes, FileSystemMedia or MinIOMedia
-document.pages                                 # page, kind (text / scanned / blank), angle, script, review reasons
+document.pages                                 # page, kind (text / scanned / blank), angle, script, Arabic damage, review reasons
 document.elements                              # text blocks, tables, charts, pictures in reading order
 table_frame(document, "p3-t1")                 # one table as a DataFrame
 write_dataset("out/report", document)          # three Arrow tables and a JSON file
 ```
 
 Values always come from the PDF's own words (or OCR word boxes for scans); the models only find where things are.
+Arabic text layers broken by a font's map to Unicode are measured page by page, and their Arabic words read again by OCR.
 Files over 5 MiB or 2000 pages are refused by default (`max_file_bytes`, `max_pages`).
 
 ---
