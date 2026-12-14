@@ -17,6 +17,7 @@ This file provides guidance to Claude AI when working with this repository.
 | `qfpytoolbox.parameters` | JSON-backed typed configuration management |
 | `qfpytoolbox.dataset` | Typed dataset persistence (Arrow/CSV + JSON) |
 | `qfpytoolbox.pdf` | PDF extraction to an `iDataSet` (optional `[pdf]` extra) |
+| `qfpytoolbox.llmeval` | Model capability measures: can translate a search, decides to search in another language (standard library only) |
 
 ---
 
@@ -37,6 +38,12 @@ src/qfpytoolbox/
 │   ├── __init__.py
 │   ├── dates.py             # date2int, int2date, yearfrac, add_days_convention
 │   └── dataframe_compare.py # compare_dataframes, DataFrameComparisonResult
+├── llmeval/                 # model capability measures; no product data, the caller brings search and cases
+│   ├── client.py            # OpenAIChatClient (urllib), ChatReply, ToolCall
+│   ├── languages.py         # language codes and names, scripts, script_share, written_in
+│   ├── translation.py       # can translate: translate_cases, score_translations, translation_verdicts
+│   ├── decision.py          # decides: run_decision, run_until_failure, decision_verdicts
+│   └── capability.py        # ModelCapability (iParameters), needs_translation
 └── pdf/                     # optional [pdf] extra; heavy imports stay inside functions
     ├── extractor.py         # extract_pdf, PdfExtractor (inputs, limits, cache, page loop)
     ├── parameters.py        # PdfExtractionParameters (iParameters)
@@ -52,6 +59,7 @@ tests/
 ├── utils/                   # Tests for utils sub-package
 ├── parameters/              # Tests for parameters module
 ├── dataset/                 # Tests for dataset module
+├── llmeval/                 # scripted model and fake search; no network
 └── pdf/                     # PDF tests; model tests need QFPYTOOLBOX_PDF_MODELS=1; test PDFs: tests/pdf/CORPUS.md
 ```
 

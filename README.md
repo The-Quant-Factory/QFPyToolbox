@@ -18,6 +18,7 @@ A Pythonic data and utilities toolbox — Python equivalent of [`MyJuliaToolbox.
 - **DataFrame comparison** — Cell-level comparison with numeric tolerances, type checking, missing-value handling, and per-column precision
 - **Parameters** — JSON-backed configuration with `iParameters`, typed round-trip serialisation, and media-aware `read_parameters`/`write_parameters`
 - **Datasets** — Typed dataset persistence with `iDataSet`: DataFrames as Arrow/CSV, metadata as JSON, archive and MinIO I/O
+- **LLM evaluation** (`qfpytoolbox.llmeval`) — Measure, per model and language pair, whether a model **can translate** a search well enough for your search engine to find the answer, and whether it **decides to** search in another language when the answer is only there; results as a per-model `ModelCapability` entry. Any OpenAI-compatible endpoint, your own search engine and cases, standard library only
 - **PDF extraction** (optional `[pdf]` extra) — Text, tables, charts and pictures of a PDF as an `iDataSet`, element by element, with a confidence and its reasons for every table; scans and Arabic read by OCR
 
 ---
