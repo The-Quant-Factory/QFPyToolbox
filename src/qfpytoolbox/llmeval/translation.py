@@ -9,7 +9,8 @@ place into the first ``top`` hits.
 A case is **decisive** when the text alone misses its places and the reference finds them: only those
 cases tell a model that can translate from one that can't. For a language pair, a model **can
 translate** when, on the decisive cases, it finds at least ``min_share`` of what the reference finds and
-loses no case that the text alone found. A pair with no decisive case is ``"not measured"``.
+loses no case that the text alone found. A pair with fewer than ``min_decisive`` decisive cases is
+``"not measured"``: too few to tell.
 
 A translation not written in the target language's script (under ``script_min`` of its letters) is
 dropped, as a search would drop it: one model wrote its reasoning before the Arabic.
@@ -137,7 +138,9 @@ def score_translations(
     return scores
 
 
-def translation_verdicts(scores: list[TranslationScore], *, min_share: float = 0.8) -> dict[str, PairVerdict]:
+def translation_verdicts(
+    scores: list[TranslationScore], *, min_share: float = 0.8, min_decisive: int = 3
+) -> dict[str, PairVerdict]:
     """Per language pair: can the model translate? See the module's description."""
     out = {}
     for pair in sorted({s.pair for s in scores}):
@@ -146,7 +149,7 @@ def translation_verdicts(scores: list[TranslationScore], *, min_share: float = 0
         lost = [s.case_id for s in rows if s.alone is not None and s.model is None]
         ref_found = len(decisive)
         found = sum(s.model is not None for s in decisive)
-        if not decisive:
+        if len(decisive) < max(1, min_decisive):
             verdict = "not measured"
         else:
             verdict = "yes" if found >= math.ceil(min_share * ref_found) and not lost else "no"

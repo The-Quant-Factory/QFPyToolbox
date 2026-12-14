@@ -87,7 +87,8 @@ def test_a_translation_that_finds_the_arabic_page_makes_a_yes():
     assert "French" in model.sent[0][0]["content"] and "Arabic" in model.sent[0][0]["content"]
     scores = score_translations([CASE, FOUND_ALONE], results, search)
     assert (scores[0].alone, scores[0].reference, scores[0].model) == (None, 1, 1)
-    verdict = translation_verdicts(scores)["fr>ar"]
+    assert translation_verdicts(scores)["fr>ar"].verdict == "not measured"  # 1 decisive case, 3 needed
+    verdict = translation_verdicts(scores, min_decisive=1)["fr>ar"]
     assert (verdict.decisive, verdict.model_found, verdict.lost, verdict.verdict) == (1, 1, [], "yes")
 
 
@@ -95,7 +96,7 @@ def test_a_translation_in_the_wrong_script_is_dropped_and_makes_a_no():
     model = Scripted([ChatReply(text="Let me think: distance to the clinic")])
     scores = score_translations([CASE], translate_cases(model, [CASE]), search)
     assert scores[0].kept is False and scores[0].model is None
-    assert translation_verdicts(scores)["fr>ar"].verdict == "no"
+    assert translation_verdicts(scores, min_decisive=1)["fr>ar"].verdict == "no"
 
 
 def test_a_failed_call_is_a_result_and_a_pair_with_no_decisive_case_is_not_measured():
