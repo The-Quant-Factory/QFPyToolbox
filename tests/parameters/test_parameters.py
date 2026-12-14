@@ -40,6 +40,12 @@ class OptionalParams(iParameters):
     label: str = "default"
 
 
+@dataclasses.dataclass
+class MappingParams(iParameters):
+    weights: dict[str, float] = dataclasses.field(default_factory=dict)
+    tags: list[str] = dataclasses.field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # parameters_from_dict
 # ---------------------------------------------------------------------------
@@ -68,6 +74,11 @@ class TestParametersFromDict:
         assert isinstance(p.model, SimpleParams)
         assert p.model.epochs == 3
         assert p.batch_size == 32
+
+    def test_dict_field(self):
+        """A dict[K, V] field is kept as read (Python 3.10 raised in issubclass on the alias)."""
+        p = parameters_from_dict(MappingParams, {"weights": {"a": 0.5}, "tags": ["x"]})
+        assert p.weights == {"a": 0.5} and p.tags == ["x"]
 
     def test_extra_key_raises(self):
         data = {"learning_rate": 0.01, "epochs": 5, "name": "x", "extra": "bad"}

@@ -346,6 +346,13 @@ def _convert_value(hint: Any, value: Any) -> Any:  # noqa: PLR0911
         elem_type = args[0] if args else None
         return [_convert_value(elem_type, v) for v in value]
 
+    # dict[K, V] and any other generic alias, kept as read: on Python 3.10 an alias such as
+    # dict[str, str] passes isinstance(hint, type), and issubclass() then raises
+    if origin is dict:
+        return dict(value) if isinstance(value, dict) else value
+    if origin is not None:
+        return value
+
     # iParameters subtype
     if isinstance(hint, type) and issubclass(hint, iParameters) and isinstance(value, dict):
         return _construct_from_dict(hint, value)
