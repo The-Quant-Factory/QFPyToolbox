@@ -202,13 +202,16 @@ def read_table(
     return TableReading(labelled, rows, False, level, reasons + _damage(labelled, merged), merged)
 
 
+_ARABIC_LETTER = re.compile("[\u0621-\u064a\u066e-\u06d3\u06fa-\u06ff]")  # the detector reads Arabic words only
+
+
 def _damage(grid: Grid, merged: list[Merge]) -> list[str]:
     """MYK-S6-22 (C1): the Arabic words of a table still damaged after the OCR re-read, each merged cell counted once.
     A reason, not a lower confidence: the cells are right, some letters are not."""
     covered = {(i, j) for m in merged for i in range(m.row, m.row + m.row_span)
                for j in range(m.col, m.col + m.col_span) if (i, j) != (m.row, m.col)}  # fmt: skip
     bad = [word for i, row in enumerate(grid) for j, cell in enumerate(row) if (i, j) not in covered
-           for word in cell.split() if is_damaged_arabic_word(word)]  # fmt: skip
+           for word in cell.split() if _ARABIC_LETTER.search(word) and is_damaged_arabic_word(word)]  # fmt: skip
     if not bad:
         return []
     listed = " ".join(bad[:12]) + (" …" if len(bad) > 12 else "")

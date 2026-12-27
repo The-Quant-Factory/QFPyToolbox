@@ -78,3 +78,4 @@ def test_c1_damaged_arabic_words_are_listed_once_per_merged_cell() -> None:
     grid = [["لأنشطة م عین", "لأنشطة م عین"], ["X", "X"]]
     assert _damage(grid, [Merge(0, 0, 1, 2)]) == ["2 damaged Arabic words: م عین"]
     assert _damage([["الجنسية", "X"]], []) == []
+    assert _damage([["Tableau Avril T1 clés", "23 781"]], []) == [], "French words and numbers are not Arabic damage"
