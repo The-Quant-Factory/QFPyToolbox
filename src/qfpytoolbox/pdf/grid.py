@@ -8,13 +8,41 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 
 from qfpytoolbox.pdf.geometry import Box, centre_inside, join_words, words_inside
 from qfpytoolbox.pdf.words import Word
 
-__all__ = ["Grid", "grid_from_boxes", "in_band", "split_rows", "stacked_cuts"]
+__all__ = ["Grid", "Merge", "Placement", "grid_from_boxes", "in_band", "place_words", "split_rows", "stacked_cuts"]
 
 Grid = list[list[str]]
+
+
+@dataclass(frozen=True)
+class Merge:
+    """MYK-S6-22: a merged cell of a grid: its top-left position (its anchor) and how many rows and columns it covers."""
+
+    row: int
+    col: int
+    row_span: int
+    col_span: int
+
+
+@dataclass
+class Placement:
+    """MYK-S6-22: a grid filled from boxes, its merged cells, and the words placed in no cell or in two cells."""
+
+    grid: Grid
+    merged: list[Merge] = field(default_factory=list)
+    unplaced: list[Word] = field(default_factory=list)
+    doubled: list[Word] = field(default_factory=list)
+
+
+def place_words(rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word]) -> Placement:
+    """MYK-S6-22: :func:`grid_from_boxes` reporting every word placed in no cell or in two cells. Not built yet."""
+    raise NotImplementedError("MYK-S6-22: tests first")
+
+
 _VALUE = re.compile(r"^[-+−–(]?\d[\d.,]*\)?%?\*?$|^[-–—]$")
 
 

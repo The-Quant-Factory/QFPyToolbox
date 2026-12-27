@@ -57,6 +57,7 @@ class Element:
     last_page: int = 0
     units: str | None = None
     units_from: str | None = None
+    merged: list = field(default_factory=list)  # MYK-S6-22: the grid's merged cells (grid.Merge)
 
 
 def find_units(text: str) -> str | None:

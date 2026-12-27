@@ -28,6 +28,7 @@ __all__ = [
     "PAGE_COLUMNS",
     "ExtractedDocument",
     "build_document",
+    "filled_grid",
     "table_frame",
     "to_markdown",
 ]
@@ -104,6 +105,11 @@ def build_document(name: str, sha256: str, language: str, pipeline: dict, pages:
         elements=pd.DataFrame([_element_row(e) for e in elements], columns=ELEMENT_COLUMNS),
         table_cells=pd.DataFrame(cells, columns=CELL_COLUMNS),
     )
+
+
+def filled_grid(document: ExtractedDocument, element_id: str) -> list[list[str]]:
+    """MYK-S6-22: one table's grid with each merged cell's text in every position it covers. Not built yet."""
+    raise NotImplementedError("MYK-S6-22: tests first")
 
 
 def table_frame(document: ExtractedDocument, element_id: str) -> pd.DataFrame:

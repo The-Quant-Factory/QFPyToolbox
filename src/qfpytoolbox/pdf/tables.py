@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from qfpytoolbox.pdf.geometry import line_tokens, words_inside
@@ -199,7 +200,7 @@ def _lower(level: str, cap: str) -> str:
 
 
 def _confidence(grid: Grid, share: float | None, verdict: HeaderCheck | None, labels: LabelReport | None,
-                from_ocr: bool) -> tuple[str, list[str]]:  # fmt: skip
+                from_ocr: bool, unplaced: Sequence[str] = (), doubled: Sequence[str] = ()) -> tuple[str, list[str]]:  # fmt: skip
     """Return a table's confidence level and its reasons, from the checks it went through."""
     if not grid:
         return "low", ["no grid"]

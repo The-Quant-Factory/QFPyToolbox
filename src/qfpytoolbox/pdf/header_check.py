@@ -22,7 +22,7 @@ from qfpytoolbox.pdf.grid import Grid
 from qfpytoolbox.pdf.refill import Cell, page_phrases, refill
 from qfpytoolbox.pdf.words import Word
 
-__all__ = ["HeaderCheck", "check_header", "header_rows", "image_rulings", "ruling_segments"]
+__all__ = ["HeaderCheck", "check_header", "find_sections", "header_rows", "image_rulings", "ruling_segments"]
 
 _NUMBER = re.compile(r"^\*?[-+−]?\(?\d+(?:[.,  ]\d+)*\)?\s*%?$")
 _YEAR = re.compile(r"^(19|20)\d\d\*{0,2}$")
@@ -343,3 +343,8 @@ def _refill_columns(grid: Grid, frame: _Frame, row: int, columns: list[int]) -> 
                 pieces[c] += phrase.words
     for c in columns:
         grid[row][c] = join_words(pieces[c])
+
+
+def find_sections(grid: list[list[str]], merged: list, header_rows: int) -> tuple[list[bool], list[int]]:
+    """MYK-S6-22: each row's header flag and section (the row where its header block starts). Not built yet."""
+    raise NotImplementedError("MYK-S6-22: tests first")
