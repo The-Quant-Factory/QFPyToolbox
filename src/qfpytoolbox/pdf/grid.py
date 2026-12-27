@@ -39,18 +39,14 @@ class Placement:
 
 
 def place_words(rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word]) -> Placement:
-    """MYK-S6-22: :func:`grid_from_boxes` reporting every word placed in no cell or in two cells. Not built yet."""
-    raise NotImplementedError("MYK-S6-22: tests first")
+    """Return the grid of row and column boxes (points) filled with the words whose centre each cell holds, its merged
+    cells, and the words placed in no cell or in two cells (MYK-S6-22).
 
-
-_VALUE = re.compile(r"^[-+−–(]?\d[\d.,]*\)?%?\*?$|^[-–—]$")
-
-
-def grid_from_boxes(rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word]) -> Grid:
-    """Return the grid of row and column boxes (points) filled with the words whose centre each cell holds.
-
-    A row holding two printed rows of values is cut in two (:func:`split_rows`); a spanning cell's text is repeated
-    in every grid position it covers by half or more.
+    A row holding two printed rows of values is cut in two (:func:`split_rows`). A spanning cell's text goes to every
+    grid position it covers by half or more; a position two spanning cells cover goes to the one covering it most.
+    A spanning cell that keeps a rectangle of positions is a merged cell. Words are checked within the grid's outline
+    (the rows' and columns' extent): one in no cell is unplaced (it sat between two row boxes), one in the text of two
+    cells is doubled (two spanning cells overlapping it).
     """
     rows, columns = sorted(rows, key=lambda b: b[1]), sorted(columns, key=lambda b: b[0])
     cells: list[list[list[Word]]] = [[[] for _ in columns] for _ in rows]
@@ -61,21 +57,74 @@ def grid_from_boxes(rows: list[Box], columns: list[Box], spans: list[Box], words
                     cells[i][j].append(word)
     plan = split_rows(cells)
     text = [[join_words(in_band(cell, band)) for cell in cells[i]] for i, band in plan]
-    for span in spans:
-        covered = [
-            (i, j)
+    owner: dict[tuple[int, int], tuple[float, int]] = {}
+    for k, span in enumerate(spans):
+        shares = {
+            (i, j): _covered_share(span, (column[0], row[1], column[2], row[3]))
             for i, row in enumerate(rows)
             for j, column in enumerate(columns)
-            if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5
-        ]
+        }
+        covered = [position for position, share in shares.items() if share > 0.5]
         if len(covered) < 2:
             continue
-        value = join_words(words_inside(words, span))
-        for i, j in covered:
+        for position in covered:
+            if position not in owner or shares[position] > owner[position][0]:
+                owner[position] = (shares[position], k)
+    owned: dict[int, list[tuple[int, int]]] = {}
+    for position, (_, k) in owner.items():
+        owned.setdefault(k, []).append(position)
+    uses: dict[int, int] = {id(word): 0 for word in words}
+    merged: list[Merge] = []
+    for k, positions in owned.items():
+        if len(positions) < 2:
+            for i, j in positions:
+                del owner[(i, j)]
+            continue
+        inside = words_inside(words, spans[k])
+        value = join_words(inside)
+        for word in inside:
+            uses[id(word)] += 1
+        for i, j in positions:
             for out_row, (source, _) in enumerate(plan):
                 if source == i:
                     text[out_row][j] = value
-    return text
+        merge = _rectangle(positions, plan)
+        if merge:
+            merged.append(merge)
+    for i, row_cells in enumerate(cells):
+        for j, cell in enumerate(row_cells):
+            if (i, j) not in owner:
+                for word in cell:
+                    uses[id(word)] += 1
+    outline = (min(c[0] for c in columns), min(r[1] for r in rows), max(c[2] for c in columns),
+               max(r[3] for r in rows)) if rows and columns else None  # fmt: skip
+    unplaced = [w for w in words if uses[id(w)] == 0 and outline and centre_inside(w, outline)]
+    doubled = [w for w in words if uses[id(w)] > 1]
+    return Placement(text, sorted(merged, key=lambda m: (m.row, m.col)), unplaced, doubled)
+
+
+def _rectangle(positions: list[tuple[int, int]], plan: list[tuple[int, tuple[float, float] | None]]) -> Merge | None:
+    """Return the merged cell of grid positions (source rows) when they form a rectangle, in output rows."""
+    sources = sorted({i for i, _ in positions})
+    cols = sorted({j for _, j in positions})
+    if len(positions) != len(sources) * len(cols) or sources != list(range(sources[0], sources[-1] + 1)):
+        return None
+    if cols != list(range(cols[0], cols[-1] + 1)):
+        return None
+    out_rows = [out for out, (source, _) in enumerate(plan) if source in sources]
+    return Merge(out_rows[0], cols[0], len(out_rows), len(cols))
+
+
+def grid_from_boxes(rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word]) -> Grid:
+    """Return the grid of row and column boxes (points) filled with the words whose centre each cell holds.
+
+    A row holding two printed rows of values is cut in two (:func:`split_rows`); a spanning cell's text is repeated
+    in every grid position it covers by half or more (see :func:`place_words`).
+    """
+    return place_words(rows, columns, spans, words).grid
+
+
+_VALUE = re.compile(r"^[-+−–(]?\d[\d.,]*\)?%?\*?$|^[-–—]$")
 
 
 def _covered_share(span: Sequence[float], cell: Sequence[float]) -> float:

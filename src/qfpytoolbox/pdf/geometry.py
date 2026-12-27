@@ -94,8 +94,24 @@ def _line_middle(word: Word, words: Sequence[Word]) -> float:
 
 
 def _is_right_to_left(line: Sequence[Word]) -> bool:
-    """Return True when most words of a line hold Arabic letters."""
-    return sum(any("؀" <= ch <= "ۿ" for ch in word.text) for word in line) > len(line) / 2
+    """Return True when most words with letters on a line are Arabic; numbers and signs follow the line (MYK-S6-22)."""
+    lettered = [word for word in line if any(ch.isalpha() for ch in word.text)]
+    return sum(any("؀" <= ch <= "ۿ" for ch in word.text) for word in lettered) > len(lettered) / 2
+
+
+_CLOSING, _OPENING = ")]}", "([{"
+
+
+def _reading_order_brackets(text: str) -> str:
+    """Return a word with no Arabic letter, read in visual order in a right-to-left line, with its brackets in
+    reading order: ``)2024`` is ``2024)`` (MYK-S6-22)."""
+    if any("؀" <= ch <= "ۿ" and ch.isalpha() for ch in text) or len(text) < 2:
+        return text
+    if text[0] in _CLOSING and _OPENING[_CLOSING.index(text[0])] not in text:
+        return text[1:] + text[0]
+    if text[-1] in _OPENING and _CLOSING[_OPENING.index(text[-1])] not in text:
+        return text[-1] + text[:-1]
+    return text
 
 
 def join_words(words: Sequence[Word]) -> str:
@@ -111,7 +127,9 @@ def join_words(words: Sequence[Word]) -> str:
         if lines:
             line_middle, _, top, bottom = lines[-1]
             smaller, larger = sorted((word.height, bottom - top))
-            raised = smaller < 0.85 * larger and word.bottom > top and word.top < bottom
+            raised = (
+                word.height < 0.85 * (bottom - top) and word.bottom > top and word.top < bottom
+            )  # a mark is smaller
             if abs(middle - line_middle) <= 0.5 * max(word.height, 1) or raised:
                 lines[-1][1].append(word)
                 if word.height > bottom - top:
@@ -121,6 +139,7 @@ def join_words(words: Sequence[Word]) -> str:
         lines.append([middle, [word], word.top, word.bottom])
     texts = []
     for _, line, _, _ in lines:
-        ordered = sorted(line, key=lambda w: w.x0, reverse=_is_right_to_left(line))
-        texts.append(" ".join(word.text for word in ordered))
+        right_to_left = _is_right_to_left(line)
+        ordered = sorted(line, key=lambda w: w.x0, reverse=right_to_left)
+        texts.append(" ".join(_reading_order_brackets(w.text) if right_to_left else w.text for w in ordered))
     return " ".join(texts)

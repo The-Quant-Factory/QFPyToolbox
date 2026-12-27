@@ -43,6 +43,14 @@ def test_a2_ocr_never_glues_two_words_the_text_layer_separates() -> None:
     assert all(w.reread == "ocr" for w in merged), "the letters were checked by OCR"
 
 
+def test_a2_ocr_joins_the_pieces_of_one_word_the_text_layer_split() -> None:
+    """Page 2, "أفراد": the text layer splits it after a letter that does not join, into pieces that overlap
+    ("أفر" 346.5-358.8, "اد" 340.7-348.2); OCR's one word is taken (24d1d21 had it whole; found in step 3)."""
+    layer = [Word("أفر", 346.5, 83.6, 358.8, 95.6), Word("اد", 340.7, 83.6, 348.2, 95.6)]
+    ocr = [Word("أفراد", 340.0, 83.0, 359.0, 96.0)]
+    assert [w.text for w in merge_reread(layer, ocr)] == ["أفراد"]
+
+
 def test_a5_an_ocr_word_keeps_the_brackets_of_the_word_it_replaces() -> None:
     """Page 5, "(مشيا)": OCR reads the letters, not the brackets."""
     layer = [Word("(مشيا)", 309.7, 314.5, 335.9, 326.5)]

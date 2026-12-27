@@ -68,3 +68,13 @@ def test_w4_a_lost_label_lowers_a_table_whose_numbers_are_all_placed() -> None:
     level, reasons = _confidence(grid, 1.0, None, None, False, unplaced=["Exports"])
     assert level == "low"
     assert "1 word in no cell: Exports" in reasons
+
+
+def test_c1_damaged_arabic_words_are_listed_once_per_merged_cell() -> None:
+    """Page 2 after the re-read: "م ّ عین ة" still damaged; a merged cell's words are counted once, not per position."""
+    from qfpytoolbox.pdf.grid import Merge
+    from qfpytoolbox.pdf.tables import _damage
+
+    grid = [["لأنشطة م عین", "لأنشطة م عین"], ["X", "X"]]
+    assert _damage(grid, [Merge(0, 0, 1, 2)]) == ["2 damaged Arabic words: م عین"]
+    assert _damage([["الجنسية", "X"]], []) == []

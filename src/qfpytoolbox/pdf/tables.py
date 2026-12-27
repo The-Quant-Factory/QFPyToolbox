@@ -16,10 +16,12 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from qfpytoolbox.pdf.arabic_damage import is_damaged_arabic_word
 from qfpytoolbox.pdf.geometry import line_tokens, words_inside
-from qfpytoolbox.pdf.grid import Grid, grid_from_boxes
+from qfpytoolbox.pdf.grid import Grid, Merge, Placement, place_words
 from qfpytoolbox.pdf.header_check import HeaderCheck, check_header, header_rows
 from qfpytoolbox.pdf.labels import LabelReport, regroup_labels
+from qfpytoolbox.pdf.lattice import read_lattice
 from qfpytoolbox.pdf.models import PinnedModel
 from qfpytoolbox.pdf.ocr import WITHHELD
 from qfpytoolbox.pdf.orientation import UprightTable
@@ -53,8 +55,9 @@ class TableStructureModel:
         )
         self.model = self.model.to(device).eval()
 
-    def structure(self, table: UprightTable, scale: float, padding: float = 8.0) -> Grid:
-        """Return the grid of an upright table rendered at ``scale`` pixels per point, filled with its words."""
+    def structure(self, table: UprightTable, scale: float, padding: float = 8.0) -> Placement:
+        """Return the grid of an upright table rendered at ``scale`` pixels per point, filled with its words, with its
+        merged cells and the words placed in no cell or in two (:func:`~qfpytoolbox.pdf.grid.place_words`)."""
         left, top, right, bottom = table.box
         image = table.image
         crop_box = (max(0, (left - padding) * scale), max(0, (top - padding) * scale),
@@ -76,9 +79,9 @@ class TableStructureModel:
         rows = _drop_overlapping(boxes.get("table row", []), axis=1)
         columns = _drop_overlapping(boxes.get("table column", []), axis=0)
         if not rows or not columns:
-            return []
+            return Placement([])
         inside = words_inside(table.words, table.box, margin=padding)
-        return grid_from_boxes(rows, columns, boxes.get("table spanning cell", []), inside)
+        return place_words(rows, columns, boxes.get("table spanning cell", []), inside)
 
 
 def _drop_overlapping(boxes: list, axis: int) -> list:
@@ -166,13 +169,24 @@ class TableReading:
     table_of_contents: bool
     confidence: str | None
     reasons: list[str] = field(default_factory=list)
+    merged: list[Merge] = field(default_factory=list)  # MYK-S6-22
 
 
 def read_table(
     model: TableStructureModel, table: UprightTable, scale: float, page_count: int, from_ocr: bool
 ) -> TableReading:
-    """Read an upright table: structure, refill from the words, header check, row labels, confidence."""
-    grid = model.structure(table, scale)
+    """Read an upright table: from its ruling lines when they give a whole table (MYK-S6-22), else structure from the
+    model, refill from the words, header check, row labels; then its confidence."""
+    lattice = read_lattice(table.box, table.rulings or [], table.words)
+    if lattice is not None:
+        rows = _header_rows_of(lattice.grid)
+        if is_table_of_contents(lattice.grid, page_count):
+            return TableReading(lattice.grid, rows, True, None, merged=lattice.merged)
+        level, reasons = _lattice_confidence(lattice.grid, from_ocr)
+        reasons += _damage(lattice.grid, lattice.merged)
+        return TableReading(lattice.grid, rows, False, level, reasons, lattice.merged)
+    placement = model.structure(table, scale)
+    grid = placement.grid
     tokens = line_tokens(table.words, table.box)
     verdict = check_header(grid, table.words, table.box, table.rulings or []) if grid else None
     checked = verdict.grid if verdict else grid
@@ -180,10 +194,38 @@ def read_table(
         regroup_labels(checked, table.words, table.box, table.rulings or []) if checked else (checked, None)
     )
     rows = _header_rows_of(labelled)
+    merged = placement.merged if labelled == grid else []  # the checks changed the grid: its spans no longer fit
     if labelled and is_table_of_contents(labelled, page_count):
-        return TableReading(labelled, rows, True, None)
-    level, reasons = _confidence(labelled, placed_share(grid, tokens), verdict, labels, from_ocr)
-    return TableReading(labelled, rows, False, level, reasons)
+        return TableReading(labelled, rows, True, None, merged=merged)
+    unplaced, doubled = [w.text for w in placement.unplaced], [w.text for w in placement.doubled]
+    level, reasons = _confidence(labelled, placed_share(grid, tokens), verdict, labels, from_ocr, unplaced, doubled)
+    return TableReading(labelled, rows, False, level, reasons + _damage(labelled, merged), merged)
+
+
+def _damage(grid: Grid, merged: list[Merge]) -> list[str]:
+    """MYK-S6-22 (C1): the Arabic words of a table still damaged after the OCR re-read, each merged cell counted once.
+    A reason, not a lower confidence: the cells are right, some letters are not."""
+    covered = {(i, j) for m in merged for i in range(m.row, m.row + m.row_span)
+               for j in range(m.col, m.col + m.col_span) if (i, j) != (m.row, m.col)}  # fmt: skip
+    bad = [word for i, row in enumerate(grid) for j, cell in enumerate(row) if (i, j) not in covered
+           for word in cell.split() if is_damaged_arabic_word(word)]  # fmt: skip
+    if not bad:
+        return []
+    listed = " ".join(bad[:12]) + (" …" if len(bad) > 12 else "")
+    return [f"{len(bad)} damaged Arabic word{'s' if len(bad) != 1 else ''}: {listed}"]
+
+
+def _lattice_confidence(grid: Grid, from_ocr: bool) -> tuple[str, list[str]]:
+    """Return the confidence of a table read from its ruling lines: its cells are the page's own."""
+    level, reasons = "high", ["cells from the page's ruling lines"]
+    if from_ocr:
+        level = "medium"
+        reasons.append("words read by OCR")
+    withheld = sum(cell.count(WITHHELD) for row in grid for cell in row)
+    if withheld:
+        level = "low"
+        reasons.append(f"{withheld} numbers unreadable: the two OCR readers disagree")
+    return level, reasons
 
 
 def _header_rows_of(grid: Grid) -> int:
@@ -205,6 +247,11 @@ def _confidence(grid: Grid, share: float | None, verdict: HeaderCheck | None, la
     if not grid:
         return "low", ["no grid"]
     level, reasons = "high", []
+    for words, where in ((unplaced, "in no cell"), (doubled, "in two cells")):
+        if words:
+            level = "low"
+            listed = " ".join(words[:12]) + (" …" if len(words) > 12 else "")
+            reasons.append(f"{len(words)} word{'s' if len(words) != 1 else ''} {where}: {listed}")
     if share is None:
         reasons.append("no printed numbers to check (text table)")
     elif share < 1.0:

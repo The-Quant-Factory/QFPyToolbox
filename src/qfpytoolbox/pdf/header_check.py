@@ -345,6 +345,50 @@ def _refill_columns(grid: Grid, frame: _Frame, row: int, columns: list[int]) -> 
         grid[row][c] = join_words(pieces[c])
 
 
+_TICK = re.compile(r"^[xX×✓✔☑]$")
+
+
+def _is_value(text: str) -> bool:
+    """Return True for a cell holding a value: a number or a tick."""
+    text = str(text or "").strip()
+    return bool(text) and (bool(_TICK.match(text)) or any(ch.isdigit() for ch in text) and not _has_letters(text))
+
+
+def _has_letters(text: str) -> bool:
+    """Return True when a text holds letters."""
+    return any(ch.isalpha() for ch in text)
+
+
 def find_sections(grid: list[list[str]], merged: list, header_rows: int) -> tuple[list[bool], list[int]]:
-    """MYK-S6-22: each row's header flag and section (the row where its header block starts). Not built yet."""
-    raise NotImplementedError("MYK-S6-22: tests first")
+    """MYK-S6-22: each row's header flag and section, the row where the header block above it starts.
+
+    The top ``header_rows`` rows are a header. Further down, a row holding no value (number or tick) is a header row
+    when it repeats a top header row in the value columns (a form printing its column names again before each
+    section), or is one merged cell across the table (a section title). A header block goes on while the next row
+    holds no value and has text in the value columns (its column names under a section title).
+    """
+    count = len(grid)
+    is_header = [i < header_rows for i in range(count)]
+    width = max((len(row) for row in grid), default=0)
+    value_columns = {j for row in grid[header_rows:] for j, cell in enumerate(row) if _is_value(cell)}
+    top = [[str(c).strip() for c in row] for row in grid[:header_rows]]
+    across = {m.row for m in merged if m.col == 0 and m.col_span >= width}
+    for i in range(header_rows, count):
+        row = [str(c).strip() for c in grid[i]]
+        if any(_is_value(cell) for cell in row):
+            continue
+        repeats = bool(value_columns) and any(
+            all(j < len(t) and j < len(row) and row[j] == t[j] for j in value_columns)
+            and any(row[j] for j in value_columns if j < len(row))
+            for t in top
+        )
+        follows = (i > 0 and is_header[i - 1] and bool(value_columns)
+                   and all(j < len(row) and row[j] and not _is_value(row[j]) for j in value_columns))  # fmt: skip
+        if repeats or i in across or follows:
+            is_header[i] = True
+    section, start = [], 0
+    for i in range(count):
+        if is_header[i] and (i == 0 or not is_header[i - 1]):
+            start = i
+        section.append(start)
+    return is_header, section

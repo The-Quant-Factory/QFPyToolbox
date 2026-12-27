@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
 from qfpytoolbox.pdf.geometry import Box
-from qfpytoolbox.pdf.grid import Grid
+from qfpytoolbox.pdf.grid import Grid, Merge
 
 __all__ = ["Element", "assemble", "find_units"]
 
@@ -57,7 +57,7 @@ class Element:
     last_page: int = 0
     units: str | None = None
     units_from: str | None = None
-    merged: list = field(default_factory=list)  # MYK-S6-22: the grid's merged cells (grid.Merge)
+    merged: list[Merge] = field(default_factory=list)  # MYK-S6-22: the grid's merged cells
 
 
 def find_units(text: str) -> str | None:
@@ -145,8 +145,28 @@ def _reading_order(elements: list[Element], width: float) -> list[Element]:
 
 def _drop_empty_columns(grid: Grid) -> Grid:
     """Return the grid without its empty columns."""
-    keep = [j for j in range(len(grid[0])) if any(j < len(row) and row[j].strip() for row in grid)] if grid else []
+    return _without_columns(grid, _kept_columns(grid))
+
+
+def _kept_columns(grid: Grid) -> list[int]:
+    """Return the columns of a grid holding some text."""
+    return [j for j in range(len(grid[0])) if any(j < len(row) and row[j].strip() for row in grid)] if grid else []
+
+
+def _without_columns(grid: Grid, keep: list[int]) -> Grid:
+    """Return the grid with only the columns ``keep``."""
     return [[row[j] if j < len(row) else "" for j in keep] for row in grid]
+
+
+def _kept_merges(merged: list[Merge], keep: list[int]) -> list[Merge]:
+    """Return merged cells renumbered for the columns ``keep`` (MYK-S6-22); one left covering one position goes."""
+    index = {old: new for new, old in enumerate(keep)}
+    out = []
+    for merge in merged:
+        cols = [index[j] for j in range(merge.col, merge.col + merge.col_span) if j in index]
+        if cols and merge.row_span * len(cols) > 1:
+            out.append(Merge(merge.row, cols[0], merge.row_span, len(cols)))
+    return out
 
 
 def _same_header(first: Grid, second: Grid, rows: int) -> bool:
@@ -167,7 +187,8 @@ def _continues(first: Element, second: Element, running: set[str]) -> bool:
     Same columns (empty ones aside), a repeated header or none, and no title of its own (one saying it continues,
     or the page's running title, does not count).
     """
-    grid_a, grid_b = _drop_empty_columns(first.grid), _drop_empty_columns(second.grid)
+    keep_a, keep_b = _kept_columns(first.grid), _kept_columns(second.grid)
+    grid_a, grid_b = _without_columns(first.grid, keep_a), _without_columns(second.grid, keep_b)
     if not grid_a or not grid_b or len(grid_a[0]) != len(grid_b[0]):
         return False
     title = second.title.strip()
@@ -175,6 +196,7 @@ def _continues(first: Element, second: Element, running: set[str]) -> bool:
         if not any(SequenceMatcher(None, title, other).ratio() >= 0.9 for other in running):
             return False
     first.grid, second.grid = grid_a, grid_b
+    first.merged, second.merged = _kept_merges(first.merged, keep_a), _kept_merges(second.merged, keep_b)
     starts_with_values = any(_NUMBER_CELL.match(cell.strip()) and cell.strip() for cell in grid_b[0][1:])
     return _same_header(grid_a, grid_b, first.header_rows) or starts_with_values
 
@@ -182,6 +204,9 @@ def _continues(first: Element, second: Element, running: set[str]) -> bool:
 def _merge(first: Element, second: Element) -> None:
     """Append ``second``'s rows (its repeated header dropped) to ``first`` and combine their confidence."""
     rows = first.header_rows if _same_header(first.grid, second.grid, first.header_rows) else 0
+    offset = len(first.grid) - rows
+    first.merged = first.merged + [Merge(m.row + offset, m.col, m.row_span, m.col_span)
+                                   for m in second.merged if m.row >= rows]  # fmt: skip
     first.grid = first.grid + second.grid[rows:]
     first.text = grid_text(first.grid)
     first.last_page = second.last_page

@@ -39,7 +39,8 @@ CHECK_SCALE = 3.0  # pixels per point for reading number words back
 OCR_SCALE_ARABIC = 200 / 72  # Arabic scans read at 200 dpi
 MIN_TEXT_CHARS = 30
 NUMBERS_SAMPLED = 8
-NO_TEXT = frozenset({"logo", "icon", "qr_code", "bar_code", "signature", "stamp", "music", "chemistry_structure"})
+NO_TEXT = frozenset({"icon", "qr_code", "bar_code", "signature", "stamp", "music", "chemistry_structure"})
+REREAD_REVIEW = "Arabic re-read by OCR on a page whose text layer is damaged"  # MYK-S6-22: a review says why
 TEXT_LABELS = frozenset({"text", "title", "section_header", "list_item", "caption", "footnote", "formula", "code",
                          "page_header", "page_footer", "document_index", "form", "key_value_region"})  # fmt: skip
 _SOURCE_LINE = re.compile(r"^\s*(?:sources?|note|lecture|champ|المصدر|المصادر)\s*:", re.IGNORECASE)
@@ -265,6 +266,7 @@ def _table_element(context: PageContext, page_number: int, region: Region, regio
         title=title,
         unit_line=unit_line,
         grid=reading.grid,
+        merged=reading.merged,
         header_rows=reading.header_rows,
         confidence=reading.confidence,
         reasons=reading.reasons
@@ -314,14 +316,17 @@ def _text_elements(page_number: int, regions: list[Region], words: list[Word], u
         inside = [w for w in words_inside(words, region.box, margin=1) if id(w) not in used]
         if inside:
             ocr = from_ocr or any(w.reread for w in inside)
+            review = ocr and doubtful
             elements.append(Element("text", region.label, page_number, _rounded(region.box), text=join_words(inside),
-                                    words_from="ocr" if ocr else "pdf_text", in_review=ocr and doubtful))  # fmt: skip
+                                    words_from="ocr" if ocr else "pdf_text", in_review=review,
+                                    reasons=[REREAD_REVIEW] if review else []))  # fmt: skip
             used.update(id(w) for w in inside)
     left = [w for w in words if id(w) not in used]
     if left:
         elements.append(Element("text", "text", page_number, None, text=join_words(left),
                                 words_from="ocr" if from_ocr else "pdf_text", in_review=from_ocr and doubtful,
-                                reasons=["outside the detected regions"]))  # fmt: skip
+                                reasons=["outside the detected regions"]
+                                + ([REREAD_REVIEW] if from_ocr and doubtful else [])))  # fmt: skip
     return elements
 
 

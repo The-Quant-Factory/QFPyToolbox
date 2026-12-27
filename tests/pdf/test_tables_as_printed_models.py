@@ -48,7 +48,7 @@ def test_p1_page_5_table_as_printed(questionnaire) -> None:
     grid = filled_grid(questionnaire, table.element_id)
     label = cells[cells["text"].str.contains("المسافة") & (cells["row_span"] == 6)]
     assert len(label) == 1, "the facilities label: written once, over its 6 rows"
-    assert (cells["text"].str.contains("المسافة")).sum() == 1
+    assert (cells["text"].str.contains("المسافة بالكيلومتر")).sum() == 1  # row 17's water-point distance is its own
     block = range(int(label.iloc[0]["row"]), int(label.iloc[0]["row"]) + 6)
     assert all(grid[i][0] == "X" and grid[i][1] == "X" for i in block)
     for item in ("معبدة", "سالك", "ابتدائية", "إعدادية", "تأهيلية", "صحي"):

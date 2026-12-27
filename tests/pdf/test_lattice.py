@@ -63,7 +63,7 @@ def test_l2_n38_block_a_label_merged_down_six_rows() -> None:
     words = []
     for i, item in enumerate(items):
         words += [in_cell("X", xs, ys, i, 0), in_cell("X", xs, ys, i, 1)]
-        words += [word(part, 140 + 60 * k, ys[i] + 5, width=50) for k, part in enumerate(item.split())]
+        words += [word(part, 140 + 45 * k, ys[i] + 5, width=40) for k, part in enumerate(item.split())]
     label = ["distance", "in km", "to the", "nearest", "facilities"]
     words += [word(part, 360, 22 + 20 * k, width=60) for k, part in enumerate(label)]
     lattice = read_lattice((5, 5, 455, 135), ruled(xs, ys, missing), words)

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -43,6 +44,7 @@ TANWIN = frozenset("ًٌٍ")
 _FINAL_TANWIN = re.compile("(?:[اةىءأ]ً|ًا)$")  # أيضاً, مكتبةً, هدىً, جزءاً, ملجأً
 _EDGE_PUNCTUATION = re.compile(r"^[^\w\u064b-\u0652]+|[^\w\u064b-\u0652]+$|^[\d_]+|[\d_]+$")  # marks kept
 _OVERLAP = 0.3  # share of the smaller box two words must share to cover each other
+_WORD_GAP = 0.1  # heights: the space between two words (the pieces of one word touch or overlap)
 
 
 @dataclass(frozen=True)
@@ -117,17 +119,63 @@ def merge_reread(layer_words: list[Word], ocr_words: list[Word]) -> list[Word]:
     The text layer keeps its numbers and Latin words, and any Arabic word holding a digit (OCR withholds digits it
     is unsure of). An OCR word is taken only when it holds Arabic letters, covers a replaceable text-layer word and
     covers no kept one; a text-layer Arabic word no OCR word covers is kept as it is. OCR words are marked
-    ``reread="ocr"``.
+    ``reread="ocr"``. MYK-S6-22:
+
+    - OCR words splitting one stretched text-layer word (its ``raw`` holds tatweel) are not taken: OCR reads the
+      stretch as a gap and loses letters there; the text-layer word stays.
+    - An OCR word covering several whole text-layer words (no damaged word, no glyph without width, a space of at
+      least :data:`_WORD_GAP` heights between each) whose letters, joined, are its own keeps the text layer's words
+      (OCR glued them), marked as read again.
+    - An OCR word keeps the punctuation the text layer printed around the words it replaces (brackets).
     """
     replaceable = [w for w in layer_words if _has_arabic_letter(w.text) and not any(c.isdigit() for c in w.text)]
     replaceable_ids = {id(word) for word in replaceable}
     kept = [word for word in layer_words if id(word) not in replaceable_ids]
-    taken = [
-        dataclasses.replace(word, reread="ocr")
+    candidates = [
+        word
         for word in ocr_words
         if _has_arabic_letter(word.text)
         and any(_covers(word, other) for other in replaceable)
         and not any(_covers(word, other) for other in kept)
     ]
-    replaced = {id(other) for other in replaceable if any(_covers(word, other) for word in taken)}
+    under = {id(c): [o for o in replaceable if _covers(c, o)] for c in candidates}
+    excluded: set[int] = set()
+    for word in replaceable:
+        if "ـ" in word.raw:
+            splitting = [c for c in candidates if any(o is word for o in under[id(c)])]
+            if len(splitting) >= 2:
+                excluded.update(id(c) for c in splitting)
+    taken: list[Word] = []
+    replaced: set[int] = set()
+    for candidate in candidates:
+        if id(candidate) in excluded:
+            continue
+        ordered = sorted(under[id(candidate)], key=lambda w: -w.x1)  # reading order, right to left
+        whole = all(w.width >= 0.5 and not is_damaged_arabic_word(w.text) for w in ordered) and all(
+            right.x0 - left.x1 >= _WORD_GAP * max(left.height, right.height)
+            for right, left in zip(ordered, ordered[1:], strict=False)
+        )  # whole words, not the pieces of one
+        if len(ordered) >= 2 and whole and "".join(w.text for w in ordered) == candidate.text.replace(" ", ""):
+            taken += [dataclasses.replace(word, reread="ocr") for word in ordered]
+        else:
+            text = _with_edges(candidate.text, ordered[0].text, ordered[-1].text)
+            taken.append(dataclasses.replace(candidate, text=text, reread="ocr"))
+        replaced.update(id(word) for word in ordered)
     return [word for word in layer_words if id(word) not in replaced] + taken
+
+
+def _edges(text: str) -> tuple[str, str, str]:
+    """Return a word's leading punctuation, its core and its trailing punctuation."""
+    start, end = 0, len(text)
+    while start < end and unicodedata.category(text[start]).startswith("P"):
+        start += 1
+    while end > start and unicodedata.category(text[end - 1]).startswith("P"):
+        end -= 1
+    return text[:start], text[start:end], text[end:]
+
+
+def _with_edges(ocr_text: str, first: str, last: str) -> str:
+    """Return an OCR word with the punctuation the text layer printed before ``first`` and after ``last``."""
+    lead, core, tail = _edges(ocr_text)
+    layer_lead, layer_tail = _edges(first)[0], _edges(last)[2]
+    return (layer_lead or lead) + core + (layer_tail or tail)
