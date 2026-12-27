@@ -1,0 +1,94 @@
+"""MYK-S6-22 (A1-A9, V1): Arabic text read as printed, in tables and text blocks alike.
+
+Every case comes from the questionnaire of HCP's 2024 census (``hcp__questions_recensement_2024_AR.pdf``): the word
+boxes below are the ones QFPyToolbox 24d1d21 read there (text layer, or OCR on its damaged pages), so each test pins
+the step that went wrong, with no model.
+"""
+
+from __future__ import annotations
+
+from qfpytoolbox.pdf.arabic_damage import merge_reread
+from qfpytoolbox.pdf.geometry import join_words
+from qfpytoolbox.pdf.layout import Region
+from qfpytoolbox.pdf.pages import _text_elements
+from qfpytoolbox.pdf.text_cleanup import clean_page_words
+from qfpytoolbox.pdf.words import Word
+
+
+def line(*words: tuple[str, float, float], top: float = 319.3, bottom: float = 331.3) -> list[Word]:
+    """Return the words of one printed line from ``(text, x0, x1)``."""
+    return [Word(text, x0, top, x1, bottom) for text, x0, x1 in words]
+
+
+def test_a1_a_word_the_text_layer_split_at_its_tatweel_is_one_word() -> None:
+    """Page 1, "الرمز" printed stretched (الرمــــــز): the text layer gives two pieces that overlap."""
+    pieces = [Word("الر", 377.5, 245.5, 388.4, 257.5), Word("مز", 364.7, 245.5, 378.9, 257.5, raw="مــــــز")]
+    assert [w.text for w in clean_page_words(pieces)] == ["الرمز"]
+
+
+def test_a1_ocr_never_splits_a_stretched_word_in_two() -> None:
+    """Page 1, "الجغـــرافي": OCR reads the stretch as a gap (الجغ رفي) and loses a letter; the text layer's word
+    stays (its own final yeh is lost in the PDF itself, which no rule can see)."""
+    layer = [Word("الجغراف", 313.7, 245.5, 362.8, 257.5, raw="الجـــــــــغـــــــــــــــــراف")]
+    ocr = [Word("الجغ", 338.0, 242.3, 364.0, 260.3), Word("رفي", 312.1, 243.0, 326.2, 260.3)]
+    assert [w.text for w in merge_reread(layer, ocr)] == ["الجغراف"]
+
+
+def test_a2_ocr_never_glues_two_words_the_text_layer_separates() -> None:
+    """Page 3, "خلال السنة": two words in the text layer, one OCR word "خلالالسنة" with the same letters."""
+    layer = [Word("خلال", 479.1, 492.9, 500.3, 504.9), Word("السنة", 454.7, 492.9, 476.4, 504.9)]
+    ocr = [Word("خلالالسنة", 454.0, 491.8, 499.0, 504.4)]
+    merged = merge_reread(layer, ocr)
+    assert sorted(w.text for w in merged) == ["السنة", "خلال"]
+    assert all(w.reread == "ocr" for w in merged), "the letters were checked by OCR"
+
+
+def test_a5_an_ocr_word_keeps_the_brackets_of_the_word_it_replaces() -> None:
+    """Page 5, "(مشيا)": OCR reads the letters, not the brackets."""
+    layer = [Word("(مشيا)", 309.7, 314.5, 335.9, 326.5)]
+    ocr = [Word("مشيا", 311.8, 312.8, 330.5, 327.6)]
+    assert [w.text for w in merge_reread(layer, ocr)] == ["(مشيا)"]
+
+
+def test_a6_a_bracket_read_in_visual_order_is_put_back_in_reading_order() -> None:
+    """Page 4, "(ما بين 1 شتنبر 2019 و31 غشت 2024)": the text layer gives ")2024", the bracket where it is drawn."""
+    words = line(("(ما", 422.1, 433.7), ("بين", 406.7, 419.7), ("1", 398.1, 404.2), ("شتنبر", 371.9, 395.4),
+                 ("2019", 345.9, 370.0), ("و", 337.7, 343.1), ("31", 325.7, 337.8), ("غشت", 297.7, 322.8),
+                 (")2024", 267.1, 295.0))  # fmt: skip
+    assert join_words(words) == "(ما بين 1 شتنبر 2019 و 31 غشت 2024)"
+
+
+def test_a7_numbers_inside_an_arabic_line_follow_its_direction() -> None:
+    """Page 3, "الدراسة خلال السنة 2023 - 2024": three of five words have no letter, and the line was read left to
+    right ("2024 - 2023 خلالالسنة الدراسة"). Only words with letters say a line's direction."""
+    words = [Word("الدراسة", 502.9, 491.8, 533.5, 504.4), Word("خلالالسنة", 454.0, 491.8, 499.0, 504.4),
+             Word("2023", 427.9, 492.9, 452.0, 504.9), Word("-", 424.1, 492.9, 427.8, 504.9),
+             Word("2024", 399.7, 492.9, 424.0, 504.9)]  # fmt: skip
+    assert join_words(words) == "الدراسة خلالالسنة 2023 - 2024"
+
+
+def test_a8_a_taller_word_touching_a_line_starts_the_next_line() -> None:
+    """Page 5, "كيفية استعمال تجهيزات / المسكن": OCR's box for "المسكن" is taller and touches the first line by
+    1.8 points, and it was taken for a raised mark of that line ("كيفية المسكن استعمال تجهيزات")."""
+    words = [Word("كيفية", 519.5, 223.6, 541.1, 238.3), Word("استعمال", 483.5, 223.9, 517.0, 238.7),
+             Word("تجهيزات", 447.1, 224.3, 478.1, 239.0), Word("المسكن", 510.8, 237.2, 542.9, 255.6)]  # fmt: skip
+    assert join_words(words) == "كيفية استعمال تجهيزات المسكن"
+
+
+def test_a9_correct_lines_are_unchanged() -> None:
+    assert join_words([Word("2023", 100, 100, 130, 110), Word("*", 130.5, 98, 134, 104)]) == "2023 *"
+    assert join_words(line(("Taux", 100, 130), ("de", 132, 145), ("chômage", 147, 190))) == "Taux de chômage"
+    assert join_words(line(("المندوبية", 300, 360), ("السامية", 240, 295), ("للتخطيط", 180, 235))) == (
+        "المندوبية السامية للتخطيط")  # fmt: skip
+    layer = [Word("نوع", 500, 100, 520, 112), Word("2,5-", 460, 100, 480, 112)]
+    ocr = [Word("نوع", 499, 99, 521, 113)]
+    assert sorted(w.text for w in merge_reread(layer, ocr)) == sorted(["نوع", "2,5-"])
+
+
+def test_v1_a_text_block_put_in_review_says_why() -> None:
+    """Page 1's title: re-read by OCR on a damaged page, put in review with no reason."""
+    words = [Word("المندوبية", 300, 80, 360, 95, reread="ocr"), Word("السامية", 240, 80, 295, 95, reread="ocr")]
+    elements = _text_elements(1, [Region("title", (150, 70, 450, 100), 0.9)], words, set(), False, True)
+    assert len(elements) == 1
+    assert elements[0].in_review
+    assert elements[0].reasons == ["Arabic re-read by OCR on a page whose text layer is damaged"]
