@@ -7,7 +7,13 @@
 - ``elements``: one row an element, in reading order: ``element_id, page, last_page, element_type, label, x0, top,
   x1, bottom, text, title, units, units_from, confidence, confidence_reasons, words_from, in_review``.
   A table continued over a page break is one element from ``page`` to ``last_page``.
-- ``table_cells``: one row a table cell: ``element_id, row, col, text, is_header``.
+- ``table_cells``: one row a grid position: ``element_id, row, col, text, is_header, row_span, col_span, anchor_row,
+  anchor_col, section`` (MYK-S6-22). A merged cell's text is written once, at its top-left position (its anchor),
+  with the rows and columns it spans; each other position it covers holds no text, spans 0, and its anchor. A plain
+  cell spans 1 and 1 and is its own anchor. ``is_header`` marks header rows wherever they are (a form repeats its
+  column names before each section); ``section`` is the row where the header block above a row starts.
+  :func:`filled_grid` gives each position its cell's text. An extraction written before these columns reads as
+  plain cells in one section.
 
 Boxes are PDF points with a top-left origin. Reasons are joined with ``"; "``.
 """
@@ -20,6 +26,7 @@ import pandas as pd
 
 from qfpytoolbox.dataset import iDataSet
 from qfpytoolbox.pdf.assembly import Element
+from qfpytoolbox.pdf.header_check import find_sections
 from qfpytoolbox.pdf.pages import PageResult
 
 __all__ = [
@@ -28,6 +35,7 @@ __all__ = [
     "PAGE_COLUMNS",
     "ExtractedDocument",
     "build_document",
+    "filled_grid",
     "table_frame",
     "to_markdown",
 ]
@@ -39,7 +47,9 @@ ELEMENT_COLUMNS = [
     "element_id", "page", "last_page", "element_type", "label", "x0", "top", "x1", "bottom", "text", "title",
     "units", "units_from", "confidence", "confidence_reasons", "words_from", "in_review",
 ]  # fmt: skip
-CELL_COLUMNS = ["element_id", "row", "col", "text", "is_header"]
+CELL_COLUMNS = [
+    "element_id", "row", "col", "text", "is_header", "row_span", "col_span", "anchor_row", "anchor_col", "section",
+]  # fmt: skip
 
 
 def _empty(columns: list[str]) -> pd.DataFrame:
@@ -59,6 +69,15 @@ class ExtractedDocument(iDataSet):
     pages: pd.DataFrame = field(default_factory=lambda: _empty(PAGE_COLUMNS))
     elements: pd.DataFrame = field(default_factory=lambda: _empty(ELEMENT_COLUMNS))
     table_cells: pd.DataFrame = field(default_factory=lambda: _empty(CELL_COLUMNS))
+
+    def __post_init__(self) -> None:
+        """Read an extraction written before merged cells were kept (MYK-S6-22) as plain cells in one section."""
+        cells = self.table_cells
+        if "row" in cells.columns and "row_span" not in cells.columns:
+            cells = cells.copy()
+            cells["row_span"], cells["col_span"] = 1, 1
+            cells["anchor_row"], cells["anchor_col"], cells["section"] = cells["row"], cells["col"], 0
+            self.table_cells = cells
 
     @property
     def review(self) -> list[str]:
@@ -87,13 +106,7 @@ def _element_row(element: Element) -> dict:
 def build_document(name: str, sha256: str, language: str, pipeline: dict, pages: list[PageResult],
                    elements: list[Element], page_count: int) -> ExtractedDocument:  # fmt: skip
     """Return the dataset of an extraction from its pages and assembled elements."""
-    cells = [
-        {"element_id": e.element_id, "row": i, "col": j, "text": text, "is_header": i < e.header_rows}
-        for e in elements
-        if e.element_type in ("table", "table_of_contents")
-        for i, row in enumerate(e.grid)
-        for j, text in enumerate(row)
-    ]
+    cells = [cell for e in elements if e.element_type in ("table", "table_of_contents") for cell in _cells(e)]
     return ExtractedDocument(
         file_name=name,
         sha256=sha256,
@@ -106,19 +119,56 @@ def build_document(name: str, sha256: str, language: str, pipeline: dict, pages:
     )
 
 
-def table_frame(document: ExtractedDocument, element_id: str) -> pd.DataFrame:
-    """Return one table as a DataFrame: its header rows joined into column names, its body rows as rows."""
+def filled_grid(document: ExtractedDocument, element_id: str) -> list[list[str]]:
+    """Return one table's grid with each merged cell's text in every position it covers (MYK-S6-22): the grid readers
+    had before merged cells were kept."""
     cells = document.table_cells[document.table_cells["element_id"] == element_id]
     if cells.empty:
         raise KeyError(f"no table {element_id!r} in {document.file_name!r}")
-    grid = cells.pivot(index="row", columns="col", values="text").fillna("")
-    header_rows = sorted(cells.loc[cells["is_header"].astype(bool), "row"].unique())
-    names = [
-        " / ".join(dict.fromkeys(str(grid.at[r, c]) for r in header_rows if str(grid.at[r, c]).strip()))
-        or f"column_{c}"
-        for c in grid.columns
-    ]
-    body = grid.drop(index=header_rows).reset_index(drop=True)
+    text = {(int(c["row"]), int(c["col"])): str(c["text"] if c["text"] is not None else "")
+            for c in cells.to_dict("records")}  # fmt: skip
+    anchors = {(int(c["row"]), int(c["col"])): (int(c["anchor_row"]), int(c["anchor_col"]))
+               for c in cells.to_dict("records")}  # fmt: skip
+    rows, cols = max(r for r, _ in text) + 1, max(c for _, c in text) + 1
+    return [[text.get(anchors.get((i, j), (i, j)), "") for j in range(cols)] for i in range(rows)]
+
+
+def _cells(element: Element) -> list[dict]:
+    """Return a table's ``table_cells`` rows: a merged cell's text once at its anchor, its sections (MYK-S6-22)."""
+    is_header, section = find_sections(element.grid, element.merged, element.header_rows)
+    anchors, spans = {}, {}
+    for merge in element.merged:
+        spans[(merge.row, merge.col)] = (merge.row_span, merge.col_span)
+        for i in range(merge.row, merge.row + merge.row_span):
+            for j in range(merge.col, merge.col + merge.col_span):
+                anchors[(i, j)] = (merge.row, merge.col)
+    out = []
+    for i, row in enumerate(element.grid):
+        for j, text in enumerate(row):
+            anchor = anchors.get((i, j), (i, j))
+            row_span, col_span = spans.get((i, j), (1, 1)) if anchor == (i, j) else (0, 0)
+            out.append({"element_id": element.element_id, "row": i, "col": j,
+                        "text": text if anchor == (i, j) else "", "is_header": is_header[i], "row_span": row_span,
+                        "col_span": col_span, "anchor_row": anchor[0], "anchor_col": anchor[1],
+                        "section": section[i]})  # fmt: skip
+    return out
+
+
+def table_frame(document: ExtractedDocument, element_id: str) -> pd.DataFrame:
+    """Return one table as a DataFrame: its top header rows joined into column names, its body rows as rows (header
+    rows further down, a section's column names again, are left out)."""
+    grid = filled_grid(document, element_id)
+    cells = document.table_cells[document.table_cells["element_id"] == element_id]
+    flagged = set(cells.loc[cells["is_header"].astype(bool), "row"].astype(int))
+    top = []
+    for i in range(len(grid)):
+        if i not in flagged:
+            break
+        top.append(i)
+    width = len(grid[0]) if grid else 0
+    names = [" / ".join(dict.fromkeys(grid[r][c] for r in top if grid[r][c].strip())) or f"column_{c}"
+             for c in range(width)]  # fmt: skip
+    body = pd.DataFrame([row for i, row in enumerate(grid) if i not in flagged], columns=range(width))
     body.columns = _unique(names)
     return body
 

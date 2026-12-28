@@ -141,20 +141,25 @@ class UprightTable:
     image: object  # the page render turned upright, None when none was given
     page_size: tuple[float, float]  # (width, height) of the page as printed, points
     rulings: list[Box] | None = None  # ruling lines as thin boxes, upright
+    seams: list[Box] | None = None  # the rulings that are only where two fills of one colour meet, upright
 
     def to_page(self, box: Sequence[float]) -> Box:
         """Return a box found in the upright table in the page's own coordinates."""
         return unturn_box(box, self.angle, *self.page_size)
 
 
-def upright_table(document, page_number: int, box: Box, words: list[Word], image=None, rulings=None) -> UprightTable:
-    """Return a table turned upright: ``box`` on the page as printed, the page's words, render and ruling lines.
+def upright_table(
+    document, page_number: int, box: Box, words: list[Word], image=None, rulings=None, seams=None
+) -> UprightTable:
+    """Return a table turned upright: ``box`` on the page as printed, the page's words, render, ruling lines and fill
+    seams.
 
     Every table goes through it; an upright table comes back unchanged.
     """
     width, height = document[page_number - 1].get_size()
     angle = table_text_angle(document, page_number, box)
     turned_rulings = None if rulings is None else [turn_box(ruling, angle, width, height) for ruling in rulings]
+    turned_seams = None if seams is None else [turn_box(seam, angle, width, height) for seam in seams]
     return UprightTable(
         angle,
         turn_box(box, angle, width, height),
@@ -162,6 +167,7 @@ def upright_table(document, page_number: int, box: Box, words: list[Word], image
         None if image is None else _turn_image(image, angle),
         (width, height),
         turned_rulings,
+        turned_seams,
     )
 
 

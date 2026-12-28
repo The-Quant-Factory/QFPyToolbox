@@ -237,9 +237,17 @@ def _grid_of(cells: list[Cell], bucket: dict[tuple[int, int], list[Word]], rows:
 
 
 def _extent(spans: list[tuple[float, float]] | None) -> tuple[float, float] | None:
-    """Return the extent covering every span, None when there is none."""
+    """Return the extent covering a band's spans, None when there is none.
+
+    With three spans or more, a span not overlapping the median one is left out: a cell anchored on the same text
+    printed elsewhere (a model splitting a title into cells whose words the page also prints alone) must not stretch
+    its band over its neighbours.
+    """
     if not spans:
         return None
+    if len(spans) >= 3:
+        middle = sorted(spans, key=lambda s: s[0] + s[1])[len(spans) // 2]
+        spans = [s for s in spans if s[0] <= middle[1] and s[1] >= middle[0]]
     return min(a for a, _ in spans), max(b for _, b in spans)
 
 

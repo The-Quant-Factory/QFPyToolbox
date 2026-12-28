@@ -32,8 +32,39 @@ def clean_page_words(words: list[Word]) -> list[Word]:
     words = drop_overdrawn_words(words)
     words = drop_doubled_short_words(words)
     words = join_split_alef(words)
+    words = join_stretched_pieces(words)
     words = move_trailing_signs(words)
     return [piece for word in words for piece in split_dot_leaders(word)]
+
+
+def join_stretched_pieces(words: list[Word]) -> list[Word]:
+    """Join the pieces of a word printed stretched (MYK-S6-22): the text layer can split ``الرمــــــز`` at its tatweel
+    into two Arabic words of one line that overlap; one of them holds the tatweel (in ``raw``). Right piece first."""
+    words = list(words)
+    joined = True
+    while joined:
+        joined = False
+        for a, first in enumerate(words):
+            if "ـ" not in first.raw or not is_arabic(first.text):
+                continue
+            for b, other in enumerate(words):
+                if b == a or not is_arabic(other.text):
+                    continue
+                overlap_x = min(first.x1, other.x1) - max(first.x0, other.x0)
+                overlap_y = min(first.bottom, other.bottom) - max(first.top, other.top)
+                if overlap_x <= 0 or overlap_y <= 0.5 * min(first.height, other.height):
+                    continue
+                right, left = (first, other) if first.x1 >= other.x1 else (other, first)
+                word = Word(right.text + left.text, min(right.x0, left.x0), min(right.top, left.top),
+                            max(right.x1, left.x1), max(right.bottom, left.bottom),
+                            raw=(right.raw or right.text) + (left.raw or left.text))  # fmt: skip
+                place = min(a, b)
+                words = [word if k == place else w for k, w in enumerate(words) if k != max(a, b)]
+                joined = True
+                break
+            if joined:
+                break
+    return words
 
 
 def drop_overdrawn_words(words: list[Word]) -> list[Word]:

@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from dataclasses import dataclass, field
@@ -23,7 +24,7 @@ from typing import Any
 from qfpytoolbox.pdf.arabic_damage import ArabicDamage, arabic_damage, merge_reread, needs_reread
 from qfpytoolbox.pdf.assembly import Element, find_units, grid_text
 from qfpytoolbox.pdf.geometry import Box, join_words, words_inside
-from qfpytoolbox.pdf.header_check import image_rulings, ruling_segments
+from qfpytoolbox.pdf.header_check import drawn_lines, image_rulings, stacked_tables
 from qfpytoolbox.pdf.layout import Region, region_content, split_side_by_side
 from qfpytoolbox.pdf.models import PdfModels
 from qfpytoolbox.pdf.ocr import unreliable
@@ -39,7 +40,8 @@ CHECK_SCALE = 3.0  # pixels per point for reading number words back
 OCR_SCALE_ARABIC = 200 / 72  # Arabic scans read at 200 dpi
 MIN_TEXT_CHARS = 30
 NUMBERS_SAMPLED = 8
-NO_TEXT = frozenset({"logo", "icon", "qr_code", "bar_code", "signature", "stamp", "music", "chemistry_structure"})
+NO_TEXT = frozenset({"icon", "qr_code", "bar_code", "signature", "stamp", "music", "chemistry_structure"})
+REREAD_REVIEW = "Arabic re-read by OCR on a page whose text layer is damaged"  # MYK-S6-22: a review says why
 TEXT_LABELS = frozenset({"text", "title", "section_header", "list_item", "caption", "footnote", "formula", "code",
                          "page_header", "page_footer", "document_index", "form", "key_value_region"})  # fmt: skip
 _SOURCE_LINE = re.compile(r"^\s*(?:sources?|note|lecture|champ|المصدر|المصادر)\s*:", re.IGNORECASE)
@@ -202,14 +204,18 @@ def read_page(context: PageContext, page_number: int) -> PageResult:
         words = words + _words_of_empty_text_regions(context, regions, words, image, scale)
     used: set[int] = set()
     rulings: list[Box] | None = None
+    seams: list[Box] = []
+    fills: list[dict] = []
     for region in regions:
         content = region_content(region)
         if content == "table":
             if rulings is None:
-                rulings = ruling_segments(context.path, page_number)
-            result.elements.append(
-                _table_element(context, page_number, region, regions, words, image, scale, rulings, from_ocr)
-            )
+                rulings, seams, fills = drawn_lines(context.path, page_number)
+            for box in stacked_tables(region.box, words, fills):
+                part = dataclasses.replace(region, box=box)
+                result.elements.append(
+                    _table_element(context, page_number, part, regions, words, image, scale, rulings, seams, from_ocr)
+                )
             used.update(id(w) for w in words_inside(words, region.box, margin=1))
         elif content == "chart":
             result.elements.append(_chart_element(context, page_number, region, regions, words, image, scale, from_ocr))
@@ -243,7 +249,7 @@ def _from_ocr(word: Word) -> Word:
 
 
 def _table_element(context: PageContext, page_number: int, region: Region, regions: list[Region], words: list[Word],
-                   image, scale: float, rulings: list[Box], from_ocr: bool) -> Element:  # fmt: skip
+                   image, scale: float, rulings: list[Box], seams: list[Box], from_ocr: bool) -> Element:  # fmt: skip
     """Return a table region's element: read upright from the page's words, or OCR's for a table drawn as a picture."""
     table_words, extra_rulings = words, []
     if len(words_inside(words, region.box, margin=1)) < 3:
@@ -252,7 +258,7 @@ def _table_element(context: PageContext, page_number: int, region: Region, regio
         table_words = context.models.ocr(context.language).read_words(crop, scale, origin)[0]
         extra_rulings = image_rulings(crop, scale, origin)
         from_ocr = True
-    table = upright_table(context.document, page_number, region.box, table_words, image, rulings + extra_rulings)
+    table = upright_table(context.document, page_number, region.box, table_words, image, rulings + extra_rulings, seams)
     reading = read_table(context.models.table_structure(), table, scale, context.page_count, from_ocr)
     title, unit_line = _title(regions, region, words)
     return Element(
@@ -265,6 +271,7 @@ def _table_element(context: PageContext, page_number: int, region: Region, regio
         title=title,
         unit_line=unit_line,
         grid=reading.grid,
+        merged=reading.merged,
         header_rows=reading.header_rows,
         confidence=reading.confidence,
         reasons=reading.reasons
@@ -314,14 +321,17 @@ def _text_elements(page_number: int, regions: list[Region], words: list[Word], u
         inside = [w for w in words_inside(words, region.box, margin=1) if id(w) not in used]
         if inside:
             ocr = from_ocr or any(w.reread for w in inside)
+            review = ocr and doubtful
             elements.append(Element("text", region.label, page_number, _rounded(region.box), text=join_words(inside),
-                                    words_from="ocr" if ocr else "pdf_text", in_review=ocr and doubtful))  # fmt: skip
+                                    words_from="ocr" if ocr else "pdf_text", in_review=review,
+                                    reasons=[REREAD_REVIEW] if review else []))  # fmt: skip
             used.update(id(w) for w in inside)
     left = [w for w in words if id(w) not in used]
     if left:
         elements.append(Element("text", "text", page_number, None, text=join_words(left),
                                 words_from="ocr" if from_ocr else "pdf_text", in_review=from_ocr and doubtful,
-                                reasons=["outside the detected regions"]))  # fmt: skip
+                                reasons=["outside the detected regions"]
+                                + ([REREAD_REVIEW] if from_ocr and doubtful else [])))  # fmt: skip
     return elements
 
 
