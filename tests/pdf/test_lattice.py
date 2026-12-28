@@ -1,4 +1,4 @@
-"""MYK-S6-22 (L1-L10): a ruled table's cells, merged cells included, read from the page's drawn lines.
+"""MYK-S6-22 (L1-L13): a ruled table's cells, merged cells included, read from the page's drawn lines.
 
 A ruled table needs no model: its lines give the cells exactly. ``read_lattice`` returns None whenever the lines do
 not give a whole table, and the structure model is then used, as before. Synthetic lines and words; the last test
@@ -136,6 +136,48 @@ def test_l10_a_shaded_header_with_three_names_and_no_lines_between_is_refused() 
     words = [word(name, 30 + 100 * j, 15) for j, name in enumerate(("Region", "2023", "2024"))]
     words += [in_cell(str(i * 3 + j), xs, ys, i, j) for i in (1, 2) for j in range(3)]
     assert read_lattice((5, 5, 315, 75), ruled(xs, ys, missing), words) is None
+
+
+def test_l11_body_rows_with_no_lines_between_them_are_refused() -> None:
+    """Mega-BAM (bam09 p1): columns ruled, body rows not; each column's 22 values would fall in one tall cell."""
+    xs, ys = [10, 110, 210, 310], [10, 30, 190]
+    words = [in_cell(name, xs, ys, 0, j) for j, name in enumerate(("City", "Count", "Amount"))]
+    words += [
+        word(text, 20 + 100 * j, 35 + 18 * k) for k in range(8) for j, text in enumerate((f"C{k}", f"{k}1", f"{k}2"))
+    ]
+    assert read_lattice((5, 5, 315, 195), ruled(xs, ys), words) is None
+
+
+def test_l12_two_numbers_split_by_a_border_the_pdf_does_not_draw_stay_two_cells() -> None:
+    """Mega-BAM (bam01 p22): one piece of column line is missing in the PDF between "3,0" and "3,0"; each number lies
+    wholly inside its own column, so the cells are not merged. A number centred over two columns stays merged."""
+    xs, ys = [10, 110, 210, 310], [10, 30, 50, 70]
+    words = [
+        in_cell(f"r{i}c{j}", xs, ys, i, j)
+        for i in range(3)
+        for j in range(3)
+        if (i, j) not in {(1, 1), (1, 2), (2, 1), (2, 2)}
+    ]
+    words += [in_cell("3,0", xs, ys, 1, 1), in_cell("3,0", xs, ys, 1, 2), word("100", 198, 55)]
+    lattice = read_lattice((5, 5, 315, 75), ruled(xs, ys, {("v", 1, 2), ("v", 2, 2)}), words)
+    assert lattice is not None
+    assert lattice.grid[1] == ["r1c0", "3,0", "3,0"]
+    assert lattice.grid[2] == ["r2c0", "100", "100"] and lattice.merged == [Merge(2, 1, 1, 2)]
+
+
+def test_l13_boxes_drawn_inside_the_cells_are_refused() -> None:
+    """Mega-BAM (bam01 p24): each cell holds a smaller box, centred; the boxes' edges split the label's cell and the
+    values' cells at different heights, and the values would be copied into two rows. Refused: the model reads it."""
+    xs, ys = [10, 200, 260, 320], [10, 30, 52]
+    rulings = ruled(xs, ys)
+    for left, right in zip(xs, xs[1:], strict=False):  # inner boxes: inset 3.5 points
+        tops = (30, 41, 52) if left == 10 else (35.6, 46.4)
+        rulings += [(left + 3.5, y - 0.25, right - 3.5, y + 0.25) for y in tops]
+        rulings += [(x - 0.25, tops[0], x + 0.25, tops[-1]) for x in (left + 3.5, right - 3.5)]
+    words = [word(t, x, 15, height=8) for t, x in (("Item", 20), ("2020", 215), ("2019", 275))]
+    words += [word("Filling", 20, 32, height=8), word("rate", 50, 32, height=8), word("30 April", 20, 42, height=8)]
+    words += [word("49,0", 215, 37, height=8), word("59,4", 275, 37, height=8)]
+    assert read_lattice((5, 5, 325, 57), rulings, words) is None
 
 
 QUESTIONNAIRE = "hcp__questions_recensement_2024_AR.pdf"
