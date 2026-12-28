@@ -26,6 +26,7 @@ __all__ = [
     "HeaderCheck",
     "check_header",
     "drawn_lines",
+    "stacked_tables",
     "fill_seams",
     "find_sections",
     "header_rows",
@@ -81,13 +82,100 @@ def ruling_segments(path: str, page_number: int) -> list[Box]:
     return drawn_lines(path, page_number)[0]
 
 
-def drawn_lines(path: str, page_number: int) -> tuple[list[Box], list[Box]]:
-    """Return a page's ruling lines (:func:`ruling_segments`) and, among them, the fill seams (:func:`fill_seams`)."""
+def drawn_lines(path: str, page_number: int) -> tuple[list[Box], list[Box], list[dict]]:
+    """Return a page's ruling lines (:func:`ruling_segments`), among them the fill seams (:func:`fill_seams`), and
+    its fills (filled rectangles and bands, :func:`lines_and_seams`) as pdfplumber rectangles."""
     import pdfplumber  # noqa: PLC0415
 
     with pdfplumber.open(path) as pdf:
         page = pdf.pages[page_number - 1]
-        return lines_and_seams(page.lines, page.rects)
+        lines, seams = lines_and_seams(page.lines, page.rects)
+        fills = [r for r in [*page.rects, *_bands(page.lines)] if _is_fill(r)]
+        return lines, seams, fills
+
+
+def _is_fill(rect: dict) -> bool:
+    """Return True for a filled rectangle with no stroke, 2 points thick or more, of a known colour."""
+    return (not rect.get("stroke") and rect.get("fill", True) and min(rect["width"], rect["height"]) >= 2
+            and rect.get("non_stroking_color") is not None)  # fmt: skip
+
+
+def _bands(lines: Sequence[dict]) -> list[dict]:
+    """Return the strokes 2 points wide or more as filled rectangles (pdfplumber gives a stroke's points only)."""
+    out = []
+    for line in lines:
+        width = line.get("linewidth") or 0.0
+        if width < 2:
+            continue
+        half = width / 2
+        if line["x1"] - line["x0"] >= line["bottom"] - line["top"]:  # horizontal
+            middle = (line["top"] + line["bottom"]) / 2
+            x0, top, x1, bottom = line["x0"], middle - half, line["x1"], middle + half
+        else:
+            middle = (line["x0"] + line["x1"]) / 2
+            x0, top, x1, bottom = middle - half, line["top"], middle + half, line["bottom"]
+        out.append({"x0": x0, "x1": x1, "top": top, "bottom": bottom, "width": x1 - x0, "height": bottom - top,
+                    "stroke": False, "fill": True, "non_stroking_color": line.get("stroking_color")})  # fmt: skip
+    return out
+
+
+def stacked_tables(box: Box, words: Sequence[Word], fills: Sequence[dict]) -> list[Box]:
+    """Return a table box cut where another table starts under it, or the box alone.
+
+    A table's header often sits on a band of colour. A second band of that colour lower in the table, holding words,
+    with at least two lines of values above it since the band before, is the next table's header (Repères p. 2: the
+    funds under the stock market, one table to the model). The first band must be the table's top (no word above it);
+    bands with fewer than two lines of values between them are shaded rows, not headers. ``fills`` are pdfplumber
+    rectangles (:func:`drawn_lines`).
+    """
+    x0, top, x1, bottom = box
+    inside = [w for w in words if x0 <= w.centre[0] <= x1 and top <= w.centre[1] <= bottom]
+    if not inside:
+        return [box]
+    first_word = min(w.centre[1] for w in inside)
+    value_lines = _line_centres([w for w in inside if any(c.isdigit() for c in w.text)])
+    by_colour: dict[tuple, list[dict]] = {}
+    for rect in fills:
+        if _is_fill(rect) and rect["x0"] < x1 and rect["x1"] > x0 and rect["top"] < bottom and rect["bottom"] > top:
+            by_colour.setdefault(_colour(rect["non_stroking_color"]), []).append(rect)
+    for rects in by_colour.values():
+        bands = [b for b in _vertical_bands(rects) if b[3] - b[2] >= 0.5 * (x1 - x0)]
+        if len(bands) < 2 or first_word < bands[0][0]:
+            continue
+        cuts = []
+        for previous, band in zip(bands, bands[1:], strict=False):
+            between = [y for y in value_lines if previous[1] <= y <= band[0]]
+            holds_words = any(band[0] <= w.centre[1] <= band[1] for w in inside)
+            if len(between) < 2 or not holds_words:
+                cuts = []
+                break
+            cuts.append(round(band[0], 1))
+        if cuts:
+            edges = [top, *cuts, bottom]
+            return [(x0, a, x1, b) for a, b in zip(edges, edges[1:], strict=False)]
+    return [box]
+
+
+def _vertical_bands(rects: Sequence[dict]) -> list[tuple[float, float, float, float]]:
+    """Return fills joined where they touch or overlap top to bottom, as (top, bottom, x0, x1), top first."""
+    bands: list[list[float]] = []
+    for rect in sorted(rects, key=lambda r: r["top"]):
+        if bands and rect["top"] <= bands[-1][1] + 1:
+            band = bands[-1]
+            band[1] = max(band[1], rect["bottom"])
+            band[2], band[3] = min(band[2], rect["x0"]), max(band[3], rect["x1"])
+        else:
+            bands.append([rect["top"], rect["bottom"], rect["x0"], rect["x1"]])
+    return [tuple(b) for b in bands]
+
+
+def _line_centres(words: Sequence[Word]) -> list[float]:
+    """Return the vertical centres of the lines some words make (a word within half a height of a line is on it)."""
+    centres: list[float] = []
+    for word in sorted(words, key=lambda w: w.centre[1]):
+        if not centres or word.centre[1] - centres[-1] > 0.5 * word.height:
+            centres.append(word.centre[1])
+    return centres
 
 
 def lines_and_seams(lines: Sequence[dict], rects: Sequence[dict]) -> tuple[list[Box], list[Box]]:
@@ -98,23 +186,9 @@ def lines_and_seams(lines: Sequence[dict], rects: Sequence[dict]) -> tuple[list[
     11-point strokes came out as lines through the middle of their text).
     """
     out: list[Box] = []
-    thin: list[dict] = []
-    bands: list[dict] = []
-    for line in lines:
-        width = line.get("linewidth") or 0.0
-        if width < 2:
-            thin.append(line)
-            out.append((line["x0"], line["top"], line["x1"], line["bottom"]))
-            continue
-        half = width / 2
-        if line["x1"] - line["x0"] >= line["bottom"] - line["top"]:  # horizontal
-            middle = (line["top"] + line["bottom"]) / 2
-            x0, top, x1, bottom = line["x0"], middle - half, line["x1"], middle + half
-        else:
-            middle = (line["x0"] + line["x1"]) / 2
-            x0, top, x1, bottom = middle - half, line["top"], middle + half, line["bottom"]
-        bands.append({"x0": x0, "x1": x1, "top": top, "bottom": bottom, "width": x1 - x0, "height": bottom - top,
-                      "stroke": False, "fill": True, "non_stroking_color": line.get("stroking_color")})  # fmt: skip
+    thin = [line for line in lines if (line.get("linewidth") or 0.0) < 2]
+    out += [(line["x0"], line["top"], line["x1"], line["bottom"]) for line in thin]
+    bands = _bands(lines)
     for rect in [*rects, *bands]:
         x0, top, x1, bottom = rect["x0"], rect["top"], rect["x1"], rect["bottom"]
         if min(rect["width"], rect["height"]) < 2:

@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from dataclasses import dataclass, field
@@ -23,7 +24,7 @@ from typing import Any
 from qfpytoolbox.pdf.arabic_damage import ArabicDamage, arabic_damage, merge_reread, needs_reread
 from qfpytoolbox.pdf.assembly import Element, find_units, grid_text
 from qfpytoolbox.pdf.geometry import Box, join_words, words_inside
-from qfpytoolbox.pdf.header_check import drawn_lines, image_rulings
+from qfpytoolbox.pdf.header_check import drawn_lines, image_rulings, stacked_tables
 from qfpytoolbox.pdf.layout import Region, region_content, split_side_by_side
 from qfpytoolbox.pdf.models import PdfModels
 from qfpytoolbox.pdf.ocr import unreliable
@@ -204,14 +205,17 @@ def read_page(context: PageContext, page_number: int) -> PageResult:
     used: set[int] = set()
     rulings: list[Box] | None = None
     seams: list[Box] = []
+    fills: list[dict] = []
     for region in regions:
         content = region_content(region)
         if content == "table":
             if rulings is None:
-                rulings, seams = drawn_lines(context.path, page_number)
-            result.elements.append(
-                _table_element(context, page_number, region, regions, words, image, scale, rulings, seams, from_ocr)
-            )
+                rulings, seams, fills = drawn_lines(context.path, page_number)
+            for box in stacked_tables(region.box, words, fills):
+                part = dataclasses.replace(region, box=box)
+                result.elements.append(
+                    _table_element(context, page_number, part, regions, words, image, scale, rulings, seams, from_ocr)
+                )
             used.update(id(w) for w in words_inside(words, region.box, margin=1))
         elif content == "chart":
             result.elements.append(_chart_element(context, page_number, region, regions, words, image, scale, from_ocr))

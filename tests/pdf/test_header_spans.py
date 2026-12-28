@@ -7,7 +7,7 @@ is not one a reader sees.
 
 from __future__ import annotations
 
-from qfpytoolbox.pdf.header_check import check_header, fill_seams, lines_and_seams
+from qfpytoolbox.pdf.header_check import check_header, fill_seams, lines_and_seams, stacked_tables
 from qfpytoolbox.pdf.refill import Cell, refill
 from qfpytoolbox.pdf.words import Word
 
@@ -173,3 +173,44 @@ def test_h6_two_touching_bands_of_one_colour_leave_a_seam() -> None:
     _, seams = lines_and_seams([stroke(100.0, 10.0), stroke(110.0, 10.0)], [])
 
     assert seams == [(23.0, 105.0, 403.0, 105.0)]
+
+
+PLUM = (0.0, 1.0, 0.15, 0.6)
+REPERES_BOX = (28.4, 647.1, 287.6, 800.6)
+
+
+def reperes_p2_words() -> list[Word]:
+    """Repères p. 2, the stock market and funds tables: header words on the plum bands, then rows of values."""
+    out = [word("2025", 200, 662), word("2026", 130, 662), word("%", 40, 662, 10)]
+    out += [w for top in (690, 704, 719) for w in numbers(top, [40, 120, 200], ["4,0", "1 284,08", "1 548,13"])]
+    out += [word("2026", 200, 748), word("2026", 130, 748), word("%", 40, 748, 10)]
+    out += [w for top in (765, 779) for w in numbers(top, [40, 120, 200], ["0,0", "627", "627"])]
+    return out
+
+
+def test_h7_a_second_band_in_the_header_colour_starts_a_new_table() -> None:
+    """Repères p. 2: the model gave one table for the stock market and, under it, the funds, whose header sits on a
+    second plum band like the first table's. The table splits where that band starts."""
+    fills = [fill(29, 158, PLUM, 648.7, 660.9), fill(158, 286, PLUM, 648.7, 660.9), fill(105, 158, PLUM, 660.9, 671.4),
+             fill(158, 286, PLUM, 660.9, 671.4), fill(105, 158, PLUM, 733.9, 758.7), fill(158, 286, PLUM, 733.9, 758.7)]  # fmt: skip
+    assert stacked_tables(REPERES_BOX, reperes_p2_words(), fills) == [
+        (28.4, 647.1, 287.6, 733.9),
+        (28.4, 733.9, 287.6, 800.6),
+    ]
+
+
+def test_h7_zebra_rows_in_the_header_colour_do_not_split_a_table() -> None:
+    """Rows shaded one in two, in the header's colour: one row of values between bands, no new table."""
+    fills = [fill(29, 286, PLUM, 648.7, 671.4)] + [fill(29, 286, PLUM, top - 1, top + 11) for top in (704, 748, 779)]
+    assert stacked_tables(REPERES_BOX, reperes_p2_words(), fills) == [REPERES_BOX]
+
+
+def test_h7_a_band_of_another_colour_does_not_split_a_table() -> None:
+    fills = [fill(29, 286, PLUM, 648.7, 671.4), fill(29, 286, 0.9, 746.9, 758.7)]
+    assert stacked_tables(REPERES_BOX, reperes_p2_words(), fills) == [REPERES_BOX]
+
+
+def test_h7_a_table_whose_first_band_is_not_at_its_top_does_not_split() -> None:
+    """A shaded total row and another lower down are no header bands: the table has no header band on top."""
+    fills = [fill(29, 286, PLUM, 703, 715), fill(29, 286, PLUM, 764, 776)]
+    assert stacked_tables(REPERES_BOX, reperes_p2_words(), fills) == [REPERES_BOX]
