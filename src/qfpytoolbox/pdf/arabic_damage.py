@@ -127,6 +127,9 @@ def merge_reread(layer_words: list[Word], ocr_words: list[Word]) -> list[Word]:
       least :data:`_WORD_GAP` heights between each) whose letters, joined, are its own keeps the text layer's words
       (OCR glued them), marked as read again.
     - An OCR word keeps the punctuation the text layer printed around the words it replaces (brackets).
+    - One OCR word over one sound text-layer word (no other OCR word over it), reading a strict part of its letters,
+      is not taken: OCR lost them (Repères p. 2: "(بمليون" read "(مليون", "الرصيد" read "د"; 134 such words on
+      three Arabic files, against 550 damaged words mended).
     """
     replaceable = [w for w in layer_words if _has_arabic_letter(w.text) and not any(c.isdigit() for c in w.text)]
     replaceable_ids = {id(word) for word in replaceable}
@@ -145,6 +148,20 @@ def merge_reread(layer_words: list[Word], ocr_words: list[Word]) -> list[Word]:
             splitting = [c for c in candidates if any(o is word for o in under[id(c)])]
             if len(splitting) >= 2:
                 excluded.update(id(c) for c in splitting)
+    over: dict[int, list[Word]] = {}
+    for candidate in candidates:
+        if id(candidate) not in excluded:
+            for word in under[id(candidate)]:
+                over.setdefault(id(word), []).append(candidate)
+    for candidate in candidates:
+        if len(under[id(candidate)]) == 1:
+            word = under[id(candidate)][0]
+            if (
+                len(over.get(id(word), [])) == 1
+                and not is_damaged_arabic_word(word.text)
+                and _lost_letters(candidate, word)
+            ):
+                excluded.add(id(candidate))
     taken: list[Word] = []
     replaced: set[int] = set()
     for candidate in candidates:
@@ -162,6 +179,13 @@ def merge_reread(layer_words: list[Word], ocr_words: list[Word]) -> list[Word]:
             taken.append(dataclasses.replace(candidate, text=text, reread="ocr"))
         replaced.update(id(word) for word in ordered)
     return [word for word in layer_words if id(word) not in replaced] + taken
+
+
+def _lost_letters(ocr: Word, layer: Word) -> bool:
+    """Return True when an OCR word's letters are a strict part of a text-layer word's, in order: OCR lost some."""
+    read = [c for c in ocr.text if c.isalpha()]
+    printed = iter([c for c in layer.text if c.isalpha()])
+    return len(read) < len([c for c in layer.text if c.isalpha()]) and all(c in printed for c in read)
 
 
 def _edges(text: str) -> tuple[str, str, str]:

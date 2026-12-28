@@ -110,3 +110,22 @@ def test_v1_a_text_block_put_in_review_says_why() -> None:
     assert len(elements) == 1
     assert elements[0].in_review
     assert elements[0].reasons == ["Arabic re-read by OCR on a page whose text layer is damaged"]
+
+
+def test_a11_ocr_losing_letters_of_a_sound_word_keeps_the_text_layer() -> None:
+    """Repères p. 2: the page is re-read for its damaged words, and OCR read the sound "(بمليون" as "(مليون" and
+    "الرصيد" as "د" (75 such words on the page, none mended). One OCR word over one sound text-layer word, reading a
+    strict part of its letters, lost them: the text layer's word stays."""
+    layer = [Word("(بمليون", 500.8, 300.6, 513.0, 315.0), Word("الرصيد", 400.0, 300.6, 430.0, 315.0)]
+    ocr = [Word("(مليون", 500.5, 300.0, 513.2, 315.2), Word("د", 400.2, 300.0, 430.1, 315.2)]
+    assert sorted((w.text, w.reread) for w in merge_reread(layer, ocr)) == [("(بمليون", ""), ("الرصيد", "")]
+
+
+def test_a11_ocr_still_mends_damaged_words_and_splits_glued_ones() -> None:
+    """Résultats: "الأهداؾ" holds a letter outside the alphabet; the questionnaire's "جهازكمبيوتر" is two words the
+    text layer glued, read back as two; "المإسسات" is a whole word with a wrong letter, not a lost one."""
+    layer = [Word("الأهداؾ", 300, 100, 340, 112), Word("جهازكمبيوتر", 200, 100, 260, 112),
+             Word("المإسسات", 100, 100, 150, 112)]  # fmt: skip
+    ocr = [Word("الأهداف", 300, 100, 340, 112), Word("كمبيوتر", 200, 100, 232, 112), Word("جهاز", 234, 100, 260, 112),
+           Word("المؤسسات", 100, 100, 150, 112)]  # fmt: skip
+    assert sorted(w.text for w in merge_reread(layer, ocr)) == sorted(["الأهداف", "كمبيوتر", "جهاز", "المؤسسات"])
