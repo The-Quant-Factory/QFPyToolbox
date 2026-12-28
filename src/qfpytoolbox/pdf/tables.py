@@ -81,7 +81,8 @@ class TableStructureModel:
         if not rows or not columns:
             return Placement([])
         inside = words_inside(table.words, table.box, margin=padding)
-        return place_words(rows, columns, boxes.get("table spanning cell", []), inside)
+        spans = boxes.get("table spanning cell", [])
+        return place_words(rows, columns, spans, inside, table.rulings or [], table.seams or [])
 
 
 def _drop_overlapping(boxes: list, axis: int) -> list:

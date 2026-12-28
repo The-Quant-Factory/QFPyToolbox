@@ -100,7 +100,8 @@ def drawn_lines(path: str, page_number: int) -> tuple[list[Box], list[Box]]:
 
 
 def fill_seams(rects: Sequence[dict], lines: Sequence[dict] = ()) -> list[Box]:
-    """Return where two filled rectangles of one colour touch side by side, as vertical lines in points.
+    """Return where two filled rectangles of one colour touch, as lines in points: vertical where they sit side by
+    side, horizontal where one sits on the other.
 
     ruling_segments gives every filled rectangle's edges as lines; where a same-coloured fill continues on the other
     side, no line shows on the page (a header band drawn as several blocks). Rectangles with a stroke, thin ones and
@@ -108,23 +109,41 @@ def fill_seams(rects: Sequence[dict], lines: Sequence[dict] = ()) -> list[Box]:
     """
     fills = [r for r in rects if not r.get("stroke") and r.get("fill", True) and min(r["width"], r["height"]) >= 2
              and r.get("non_stroking_color") is not None]  # fmt: skip
-    drawn = [l for l in lines if abs(l["x1"] - l["x0"]) < 2]  # noqa: E741
-    drawn += [r for r in rects if r.get("stroke") or min(r["width"], r["height"]) < 2]
+    drawn = list(lines) + [r for r in rects if r.get("stroke") or min(r["width"], r["height"]) < 2]
     seams: list[Box] = []
-    for left in fills:
-        for right in fills:
-            if left is right or abs(left["x1"] - right["x0"]) > 0.5:
+    for first in fills:
+        for second in fills:
+            if first is second or _colour(first["non_stroking_color"]) != _colour(second["non_stroking_color"]):
                 continue
-            if _colour(left["non_stroking_color"]) != _colour(right["non_stroking_color"]):
-                continue
-            top, bottom = max(left["top"], right["top"]), min(left["bottom"], right["bottom"])
-            x = (left["x1"] + right["x0"]) / 2
-            if bottom - top < 1:
-                continue
-            if any(d["x0"] - 1 <= x <= d["x1"] + 1 and d["top"] < bottom and d["bottom"] > top for d in drawn):
-                continue
-            seams.append((x, top, x, bottom))
-    return seams
+            if abs(first["x1"] - second["x0"]) <= 0.5:  # side by side
+                x, top, bottom = (
+                    (first["x1"] + second["x0"]) / 2,
+                    max(first["top"], second["top"]),
+                    min(first["bottom"], second["bottom"]),
+                )
+                if bottom - top >= 1 and not any(
+                    abs(d["x1"] - d["x0"]) < 2
+                    and d["x0"] - 1 <= x <= d["x1"] + 1
+                    and d["top"] < bottom
+                    and d["bottom"] > top
+                    for d in drawn
+                ):
+                    seams.append((x, top, x, bottom))
+            if abs(first["bottom"] - second["top"]) <= 0.5:  # one on the other
+                y, left, right = (
+                    (first["bottom"] + second["top"]) / 2,
+                    max(first["x0"], second["x0"]),
+                    min(first["x1"], second["x1"]),
+                )
+                if right - left >= 1 and not any(
+                    abs(d["bottom"] - d["top"]) < 2
+                    and d["top"] - 1 <= y <= d["bottom"] + 1
+                    and d["x0"] < right
+                    and d["x1"] > left
+                    for d in drawn
+                ):
+                    seams.append((left, y, right, y))
+    return seams  # fmt: skip
 
 
 def _colour(value) -> tuple:

@@ -38,12 +38,21 @@ class Placement:
     doubled: list[Word] = field(default_factory=list)
 
 
-def place_words(rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word]) -> Placement:
+def place_words(
+    rows: list[Box],
+    columns: list[Box],
+    spans: list[Box],
+    words: list[Word],
+    rulings: Sequence[Box] = (),
+    seams: Sequence[Box] = (),
+) -> Placement:
     """Return the grid of row and column boxes (points) filled with the words whose centre each cell holds, its merged
     cells, and the words placed in no cell or in two cells (MYK-S6-22).
 
-    A row holding two printed rows of values is cut in two (:func:`split_rows`). A spanning cell's text goes to every
-    grid position it covers by half or more; a position two spanning cells cover goes to the one covering it most.
+    A row holding two printed rows of values is cut in two (:func:`split_rows`). A spanning cell the model drew twice
+    counts once (:func:`_one_box_per_cell`); one over several rows that a drawn line crosses between them is no cell
+    (:func:`_crossed_by_a_line`, ``seams`` are rulings no reader sees). A spanning cell's text goes to every grid position it covers by half or
+    more; a position two spanning cells cover goes to the one covering it most.
     A spanning cell that keeps a rectangle of positions is a merged cell. Words are checked within the grid's outline
     (the rows' and columns' extent): one in no cell is unplaced (it sat between two row boxes), one in the text of two
     cells is doubled (two spanning cells overlapping it).
@@ -57,6 +66,8 @@ def place_words(rows: list[Box], columns: list[Box], spans: list[Box], words: li
                     cells[i][j].append(word)
     plan = split_rows(cells)
     text = [[join_words(in_band(cell, band)) for cell in cells[i]] for i, band in plan]
+    spans = [span for span in _one_box_per_cell(rows, columns, spans, words)
+             if not _crossed_by_a_line(span, rows, rulings, seams)]  # fmt: skip
     owner: dict[tuple[int, int], tuple[float, int]] = {}
     for k, span in enumerate(spans):
         shares = {
@@ -101,6 +112,54 @@ def place_words(rows: list[Box], columns: list[Box], spans: list[Box], words: li
     unplaced = [w for w in words if uses[id(w)] == 0 and outline and centre_inside(w, outline)]
     doubled = [w for w in words if uses[id(w)] > 1]
     return Placement(text, sorted(merged, key=lambda m: (m.row, m.col)), unplaced, doubled)
+
+
+def _one_box_per_cell(rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word]) -> list[Box]:
+    """Return the spanning boxes with the model's duplicates left out: a box whose grid positions lie within another
+    box's and which holds the same words is the same printed cell drawn twice; the box covering more positions stays
+    (the first one when both cover the same). A box holding other words is another cell, whatever it overlaps."""
+    covered = [
+        {(i, j) for i, row in enumerate(rows) for j, column in enumerate(columns)
+         if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5}
+        for span in spans
+    ]  # fmt: skip
+    held = [{id(w) for w in words_inside(words, span)} for span in spans]
+    dropped = set()
+    for k in range(len(spans)):
+        for other in range(len(spans)):
+            if k == other or other in dropped or not covered[k] or held[k] != held[other]:
+                continue
+            if covered[k] < covered[other] or (covered[k] == covered[other] and other < k):
+                dropped.add(k)
+                break
+    return [span for k, span in enumerate(spans) if k not in dropped]
+
+
+def _crossed_by_a_line(span: Box, rows: list[Box], rulings: Sequence[Box], seams: Sequence[Box]) -> bool:
+    """Return True when visible horizontal lines cross a spanning box's whole width between two rows it covers.
+
+    A line between two rows says they are two cells (Comptes nationaux p. 13: a code box drawn over its row and the
+    section row below). The line may come in pieces, one per filled cell edge. A seam (two fills of one colour
+    meeting) is not one a reader sees.
+    """
+    inner = [r for r in rows if _covered_share(span, (span[0], r[1], span[2], r[3])) > 0.5]
+    for above, below in zip(inner, inner[1:], strict=False):
+        cut = (above[3] + below[1]) / 2
+        pieces = sorted(
+            (max(x0, span[0]), min(x1, span[2]))
+            for x0, top, x1, bottom in rulings
+            if bottom - top <= 2 and abs((top + bottom) / 2 - cut) <= 3 and x1 > span[0] and x0 < span[2]
+            and not any(abs((t + b) / 2 - (top + bottom) / 2) < 1 and sx0 <= x0 + 1 and sx1 >= x1 - 1
+                        for sx0, t, sx1, b in seams)
+        )  # fmt: skip
+        reach = span[0]
+        for start, end in pieces:
+            if start > reach + 2:
+                break
+            reach = max(reach, end)
+        if reach >= span[2] - 2:
+            return True
+    return False
 
 
 def _rectangle(positions: list[tuple[int, int]], plan: list[tuple[int, tuple[float, float] | None]]) -> Merge | None:

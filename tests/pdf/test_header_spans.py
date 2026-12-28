@@ -127,7 +127,9 @@ def test_h4_a_visible_border_still_takes_a_value_column_out_of_a_header() -> Non
     assert result.grid[0] == ["Opérations", "", "(En millions de DH)", "(En millions de DH)"]
 
 
-def fill(x0: float, x1: float, colour: tuple | float, top: float = 90.0, bottom: float = 110.0, stroke: bool = False) -> dict:
+def fill(
+    x0: float, x1: float, colour: tuple | float, top: float = 90.0, bottom: float = 110.0, stroke: bool = False
+) -> dict:
     """Return a filled rectangle as pdfplumber gives it."""
     return {"x0": x0, "x1": x1, "top": top, "bottom": bottom, "width": x1 - x0, "height": bottom - top,
             "stroke": stroke, "fill": True, "non_stroking_color": colour}  # fmt: skip
@@ -145,3 +147,6 @@ def test_h5_only_touching_fills_of_one_colour_make_a_seam() -> None:
     assert fill_seams([fill(175.7, 258.0, dark), fill(260.8, 303.3, dark)]) == []
     line = {"x0": 260.8, "x1": 260.8, "top": 90.0, "bottom": 110.0}
     assert fill_seams([fill(175.7, 260.8, dark), fill(260.8, 303.3, dark)], [line]) == []
+    stacked = [fill(36, 87, 0.9, top=380, bottom=395.8), fill(36, 87, 0.9, top=395.8, bottom=411.3)]
+    assert fill_seams(stacked) == [(36, 395.8, 87, 395.8)]  # one above the other: a horizontal seam
+    assert fill_seams([stacked[0], fill(36, 87, 0.5, top=395.8, bottom=411.3)]) == []
