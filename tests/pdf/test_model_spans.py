@@ -152,3 +152,28 @@ def test_g5_a_box_in_one_column_claims_no_word_of_another_column() -> None:
     placement = place_words(rows, HEADER_COLUMNS, [(22, 89, 140, 118)], words)
 
     assert [w.text for w in placement.unplaced] == ["RGPH"]
+
+
+def test_g6_a_line_inside_two_overlapping_row_boxes_is_one_row() -> None:
+    """Census p. 15: the model gave Taourirt two row boxes, 297-308 and 306-317; its line (centre 307) lay in both and
+    the row came out twice."""
+    rows = [(20, 286, 310, 297), (20, 297, 308.5, 308), (20, 306, 310, 317), (20, 317, 310, 328)]
+    lines = [("Oujda", "576", "54", "522"), ("Taourirt", "220", "73", "146"), ("Fes", "4 479", "1 598", "2 881")]
+    tops = [287, 302, 319]
+    words = [word(t, x, top, 25) for (label, *values), top in zip(lines, tops, strict=True)
+             for t, x in zip([label, *values], [24, 160, 215, 270], strict=True)]  # fmt: skip
+    placement = place_words(rows, HEADER_COLUMNS, [], words)
+
+    assert placement.grid == [list(line) for line in lines]
+    assert placement.doubled == []
+
+
+def test_g6_a_value_inside_two_overlapping_column_boxes_is_written_once() -> None:
+    """Census p. 12: two column boxes over the "Total" column; "146" came out in both."""
+    columns = [(20, 80, 140, 200), (140, 80, 196, 200), (150, 80, 200, 200), (200, 80, 250, 200)]
+    rows = [(20, 118, 250, 132)]
+    words = [word("Tanger", 24, 121), word("146", 162, 121, 20), word("129", 215, 121, 20)]
+    placement = place_words(rows, columns, [], words)
+
+    assert placement.grid[0].count("146") == 1
+    assert placement.doubled == []
