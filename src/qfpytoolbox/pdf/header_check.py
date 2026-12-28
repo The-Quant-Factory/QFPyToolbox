@@ -22,7 +22,16 @@ from qfpytoolbox.pdf.grid import Grid
 from qfpytoolbox.pdf.refill import Cell, page_phrases, refill
 from qfpytoolbox.pdf.words import Word
 
-__all__ = ["HeaderCheck", "check_header", "find_sections", "header_rows", "image_rulings", "ruling_segments"]
+__all__ = [
+    "HeaderCheck",
+    "check_header",
+    "drawn_lines",
+    "fill_seams",
+    "find_sections",
+    "header_rows",
+    "image_rulings",
+    "ruling_segments",
+]
 
 _NUMBER = re.compile(r"^\*?[-+−]?\(?\d+(?:[.,  ]\d+)*\)?\s*%?$")
 _YEAR = re.compile(r"^(19|20)\d\d\*{0,2}$")
@@ -53,6 +62,7 @@ class _Frame:
     horizontal: list[list[float]]
     vertical: list[list[float]]
     words: list[Word]
+    seams: list[list[float]] = field(default_factory=list)  # vertical lines that are fill seams, as ``vertical``
 
 
 def header_rows(grid: Grid) -> int:
@@ -68,6 +78,11 @@ def header_rows(grid: Grid) -> int:
 def ruling_segments(path: str, page_number: int) -> list[Box]:
     """Return the thin lines drawn on a page as boxes in points: lines, thin rectangles, and the edges of filled cell
     backgrounds (a header drawn as coloured blocks)."""
+    return drawn_lines(path, page_number)[0]
+
+
+def drawn_lines(path: str, page_number: int) -> tuple[list[Box], list[Box]]:
+    """Return a page's ruling lines (:func:`ruling_segments`) and, among them, the fill seams (:func:`fill_seams`)."""
     import pdfplumber  # noqa: PLC0415
 
     out: list[Box] = []
@@ -80,7 +95,41 @@ def ruling_segments(path: str, page_number: int) -> list[Box]:
                 out.append((x0, top, x1, bottom))
             else:
                 out += [(x0, top, x1, top), (x0, bottom, x1, bottom), (x0, top, x0, bottom), (x1, top, x1, bottom)]
-    return out
+        seams = fill_seams(page.rects, page.lines)
+    return out, seams
+
+
+def fill_seams(rects: Sequence[dict], lines: Sequence[dict] = ()) -> list[Box]:
+    """Return where two filled rectangles of one colour touch side by side, as vertical lines in points.
+
+    ruling_segments gives every filled rectangle's edges as lines; where a same-coloured fill continues on the other
+    side, no line shows on the page (a header band drawn as several blocks). Rectangles with a stroke, thin ones and
+    places a drawn line covers are left out. ``rects`` and ``lines`` are pdfplumber objects.
+    """
+    fills = [r for r in rects if not r.get("stroke") and r.get("fill", True) and min(r["width"], r["height"]) >= 2
+             and r.get("non_stroking_color") is not None]  # fmt: skip
+    drawn = [l for l in lines if abs(l["x1"] - l["x0"]) < 2]  # noqa: E741
+    drawn += [r for r in rects if r.get("stroke") or min(r["width"], r["height"]) < 2]
+    seams: list[Box] = []
+    for left in fills:
+        for right in fills:
+            if left is right or abs(left["x1"] - right["x0"]) > 0.5:
+                continue
+            if _colour(left["non_stroking_color"]) != _colour(right["non_stroking_color"]):
+                continue
+            top, bottom = max(left["top"], right["top"]), min(left["bottom"], right["bottom"])
+            x = (left["x1"] + right["x0"]) / 2
+            if bottom - top < 1:
+                continue
+            if any(d["x0"] - 1 <= x <= d["x1"] + 1 and d["top"] < bottom and d["bottom"] > top for d in drawn):
+                continue
+            seams.append((x, top, x, bottom))
+    return seams
+
+
+def _colour(value) -> tuple:
+    """Return a fill colour as a tuple: pdfplumber gives a grey as one number, other colours as a list or tuple."""
+    return tuple(value) if isinstance(value, (list, tuple)) else (value,)
 
 
 def image_rulings(image, scale: float, origin: tuple[float, float] = (0.0, 0.0), min_length: float = 18.0) -> list[Box]:
@@ -178,7 +227,9 @@ def _joined_lines(segments: Sequence[Box], axis: int) -> list[list[float]]:
     return out
 
 
-def _frame(grid: Grid, words: list[Word], box: Box, rulings: Sequence[Box], top: int) -> _Frame | None:
+def _frame(
+    grid: Grid, words: list[Word], box: Box, rulings: Sequence[Box], top: int, seams: Sequence[Box] = ()
+) -> _Frame | None:
     """Return the table placed on the page, None when its rows and columns cannot be placed."""
     _, report = refill(_cells_of(grid), words, box)
     if not report.x_edges or not report.y_edges:
@@ -194,11 +245,15 @@ def _frame(grid: Grid, words: list[Word], box: Box, rulings: Sequence[Box], top:
     horizontal = [
         line for line in _joined_lines(rulings, 0) if line[1] - line[0] < 0.9 * width
     ]  # full width heads nothing
-    return _Frame(x_edges, y_edges, centres, horizontal, _joined_lines(rulings, 1), words)
+    return _Frame(x_edges, y_edges, centres, horizontal, _joined_lines(rulings, 1), words, _joined_lines(seams, 1))
 
 
-def check_header(grid: Grid, words: list[Word], box: Box, rulings: Sequence[Box] = ()) -> HeaderCheck:
-    """Return a refilled grid's header checked against the page's words and ruling lines, clear cases fixed."""
+def check_header(
+    grid: Grid, words: list[Word], box: Box, rulings: Sequence[Box] = (), seams: Sequence[Box] = ()
+) -> HeaderCheck:
+    """Return a refilled grid's header checked against the page's words and ruling lines, clear cases fixed.
+
+    ``seams`` are the rulings no reader sees (:func:`fill_seams`)."""
     grid, issues = _drop_doubled_columns([list(row) for row in grid])
     result = HeaderCheck(grid, disagree=len(issues), fixed=len(issues), issues=issues)
     if not grid or not grid[0]:
@@ -206,7 +261,7 @@ def check_header(grid: Grid, words: list[Word], box: Box, rulings: Sequence[Box]
     top = header_rows(grid)
     if not top or top == len(grid):
         return result
-    frame = _frame(grid, words, box, rulings, top)
+    frame = _frame(grid, words, box, rulings, top, seams)
     if frame is None:
         return result
     for block in _merged_blocks(grid, top):
@@ -244,6 +299,8 @@ def _check_block(result: HeaderCheck, frame: _Frame, block: tuple[int, int, int,
     if not own:
         return
     expected = _ruling_span(grid, frame, block, own)
+    if expected is not None and _leaves_a_value_column_bare(grid, frame, block, expected):
+        expected = None  # a cell border the drawing keeps inside a group header, not the header's border
     if expected is not None:
         if expected == (a, b):
             result.agree += 1
@@ -298,6 +355,39 @@ def _ruling_span(grid: Grid, frame: _Frame, block: tuple, own: list[Word]) -> tu
         if cols:
             return cols[0], cols[-1]
     return None
+
+
+def _leaves_a_value_column_bare(grid: Grid, frame: _Frame, block: tuple, expected: tuple[int, int]) -> bool:
+    """Return True when moving a header block to ``expected`` takes it off a value column with no visible line
+    between them and nothing else printed over it in the block's band: that column would head nothing.
+
+    A group header is often drawn as several fills of one colour that meet inside it; the meeting edge comes as a
+    vertical line no reader sees (a seam), and the header still heads every column under it. A visible line (a box
+    edge with no fill beyond it) is a border. A label column (row labels, not values) may be left: a period header
+    stretched over it by the model is fixed by that line.
+    """
+    i, last, a, b, _ = block
+    xe, ye, centres, top = frame.x_edges, frame.y_edges, frame.centres, header_rows(grid)
+    for c in range(a, b + 1):
+        if expected[0] <= c <= expected[1]:
+            continue
+        body = [row[c].strip() for row in grid[top:] if c < len(row) and row[c].strip()]
+        if not body or sum(bool(_NUMBER.match(text)) for text in body) * 2 <= len(body):
+            continue
+        if [w for w in frame.words if ye[i] <= w.centre[1] < ye[last + 1] and xe[c] <= w.centre[0] < xe[c + 1]]:
+            continue
+        kept = expected[0] if c < expected[0] else expected[1]
+        low, high = sorted((centres[c], centres[kept]))
+        visible = [line for line in frame.vertical if low < line[2] < high and line[0] <= ye[i] + 2
+                   and line[1] >= ye[last + 1] - 2 and not _is_seam(line, frame.seams)]  # fmt: skip
+        if not visible:
+            return True
+    return False
+
+
+def _is_seam(line: list[float], seams: list[list[float]]) -> bool:
+    """Return True when a vertical ruling line lies along fill seams over its whole length."""
+    return any(abs(seam[2] - line[2]) < 1 and seam[0] <= line[0] + 1 and seam[1] >= line[1] - 1 for seam in seams)
 
 
 def _respan(grid: Grid, frame: _Frame, block: tuple, expected: tuple[int, int]) -> None:

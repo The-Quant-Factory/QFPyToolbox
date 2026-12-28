@@ -188,7 +188,7 @@ def read_table(
     placement = model.structure(table, scale)
     grid = placement.grid
     tokens = line_tokens(table.words, table.box)
-    verdict = check_header(grid, table.words, table.box, table.rulings or []) if grid else None
+    verdict = check_header(grid, table.words, table.box, table.rulings or [], table.seams or []) if grid else None
     checked = verdict.grid if verdict else grid
     labelled, labels = (
         regroup_labels(checked, table.words, table.box, table.rulings or []) if checked else (checked, None)

@@ -23,7 +23,7 @@ from typing import Any
 from qfpytoolbox.pdf.arabic_damage import ArabicDamage, arabic_damage, merge_reread, needs_reread
 from qfpytoolbox.pdf.assembly import Element, find_units, grid_text
 from qfpytoolbox.pdf.geometry import Box, join_words, words_inside
-from qfpytoolbox.pdf.header_check import image_rulings, ruling_segments
+from qfpytoolbox.pdf.header_check import drawn_lines, image_rulings
 from qfpytoolbox.pdf.layout import Region, region_content, split_side_by_side
 from qfpytoolbox.pdf.models import PdfModels
 from qfpytoolbox.pdf.ocr import unreliable
@@ -203,13 +203,14 @@ def read_page(context: PageContext, page_number: int) -> PageResult:
         words = words + _words_of_empty_text_regions(context, regions, words, image, scale)
     used: set[int] = set()
     rulings: list[Box] | None = None
+    seams: list[Box] = []
     for region in regions:
         content = region_content(region)
         if content == "table":
             if rulings is None:
-                rulings = ruling_segments(context.path, page_number)
+                rulings, seams = drawn_lines(context.path, page_number)
             result.elements.append(
-                _table_element(context, page_number, region, regions, words, image, scale, rulings, from_ocr)
+                _table_element(context, page_number, region, regions, words, image, scale, rulings, seams, from_ocr)
             )
             used.update(id(w) for w in words_inside(words, region.box, margin=1))
         elif content == "chart":
@@ -244,7 +245,7 @@ def _from_ocr(word: Word) -> Word:
 
 
 def _table_element(context: PageContext, page_number: int, region: Region, regions: list[Region], words: list[Word],
-                   image, scale: float, rulings: list[Box], from_ocr: bool) -> Element:  # fmt: skip
+                   image, scale: float, rulings: list[Box], seams: list[Box], from_ocr: bool) -> Element:  # fmt: skip
     """Return a table region's element: read upright from the page's words, or OCR's for a table drawn as a picture."""
     table_words, extra_rulings = words, []
     if len(words_inside(words, region.box, margin=1)) < 3:
@@ -253,7 +254,7 @@ def _table_element(context: PageContext, page_number: int, region: Region, regio
         table_words = context.models.ocr(context.language).read_words(crop, scale, origin)[0]
         extra_rulings = image_rulings(crop, scale, origin)
         from_ocr = True
-    table = upright_table(context.document, page_number, region.box, table_words, image, rulings + extra_rulings)
+    table = upright_table(context.document, page_number, region.box, table_words, image, rulings + extra_rulings, seams)
     reading = read_table(context.models.table_structure(), table, scale, context.page_count, from_ocr)
     title, unit_line = _title(regions, region, words)
     return Element(
