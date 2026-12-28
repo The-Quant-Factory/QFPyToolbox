@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from qfpytoolbox.pdf.geometry import Box, centre_inside, join_words, words_inside
+from qfpytoolbox.pdf.geometry import Box, centre_inside, group_lines, join_words, split_phrases, words_inside
 from qfpytoolbox.pdf.words import Word
 
 __all__ = ["Grid", "Merge", "Placement", "grid_from_boxes", "in_band", "place_words", "split_rows", "stacked_cuts"]
@@ -49,7 +49,9 @@ def place_words(
     """Return the grid of row and column boxes (points) filled with the words whose centre each cell holds, its merged
     cells, and the words placed in no cell or in two cells (MYK-S6-22).
 
-    A row holding two printed rows of values is cut in two (:func:`split_rows`). A spanning cell the model drew twice
+    A model row holding a title line and the line under it is cut between them, the title a merged cell over its
+    columns (:func:`_printed_rows`). A row holding two printed rows of values is cut in two (:func:`split_rows`).
+    A spanning cell the model drew twice
     counts once (:func:`_one_box_per_cell`); one over several rows that a drawn line crosses between them is no cell
     (:func:`_crossed_by_a_line`, ``seams`` are rulings no reader sees). A spanning cell's text goes to every grid position it covers by half or
     more; a position two spanning cells cover goes to the one covering it most.
@@ -58,6 +60,8 @@ def place_words(
     cells is doubled (two spanning cells overlapping it).
     """
     rows, columns = sorted(rows, key=lambda b: b[1]), sorted(columns, key=lambda b: b[0])
+    rows, titles = _printed_rows(rows, columns, words)
+    spans = [*spans, *titles]
     cells: list[list[list[Word]]] = [[[] for _ in columns] for _ in rows]
     for word in words:
         for i, row in enumerate(rows):
@@ -66,7 +70,7 @@ def place_words(
                     cells[i][j].append(word)
     plan = split_rows(cells)
     text = [[join_words(in_band(cell, band)) for cell in cells[i]] for i, band in plan]
-    spans = [span for span in _one_box_per_cell(rows, columns, spans, words)
+    spans = [span for span in _one_box_per_cell(rows, columns, spans, words, cells)
              if not _crossed_by_a_line(span, rows, rulings, seams)]  # fmt: skip
     owner: dict[tuple[int, int], tuple[float, int]] = {}
     for k, span in enumerate(spans):
@@ -75,7 +79,7 @@ def place_words(
             for i, row in enumerate(rows)
             for j, column in enumerate(columns)
         }
-        covered = [position for position, share in shares.items() if share > 0.5]
+        covered = _covered(span, rows, columns, cells)
         if len(covered) < 2:
             continue
         for position in covered:
@@ -114,15 +118,78 @@ def place_words(
     return Placement(text, sorted(merged, key=lambda m: (m.row, m.col)), unplaced, doubled)
 
 
-def _one_box_per_cell(rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word]) -> list[Box]:
+def _covered(span: Box, rows: list[Box], columns: list[Box], cells: list[list[list[Word]]]) -> list[tuple[int, int]]:
+    """Return the grid positions a spanning box covers by more than half, leaving out a position whose own words all
+    lie outside the box: they are another cell's (Repères p. 2: a box over a title line reaching half-way down the
+    year line under it)."""
+    return [
+        (i, j) for i, row in enumerate(rows) for j, column in enumerate(columns)
+        if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5
+        and (not cells[i][j] or any(centre_inside(w, span) for w in cells[i][j]))
+    ]  # fmt: skip
+
+
+def _printed_rows(rows: list[Box], columns: list[Box], words: list[Word]) -> tuple[list[Box], list[Box]]:
+    """Return the row boxes with each model row that holds several printed rows cut between them, and a spanning box
+    over each title so found.
+
+    The evidence: a title phrase runs across column borders, and a later line of the row holds two or more separate
+    phrases inside the title's columns (Repères p. 2: "Situation from January to September" over "2025", "2026",
+    "Var %"). The cut goes just above that line, so a title wrapped over two lines stays one cell; below it, two
+    lines that each have words in separate columns are cut apart (body rows the model left in the header row). Cells
+    centred on different lines (census p. 18) give no evidence: under a title comes only its own continuation.
+    """
+
+    def column_of(word: Word) -> int | None:
+        return next((j for j, c in enumerate(columns) if c[0] <= word.centre[0] < c[2]), None)
+
+    def reach(phrase: list[Word]) -> tuple[int, int]:
+        found = [column_of(w) for w in phrase]
+        return min(found), max(found)
+
+    out: list[Box] = []
+    titles: list[Box] = []
+    for row in rows:
+        inside = [w for w in words if row[1] <= w.centre[1] < row[3] and column_of(w) is not None]
+        lines = sorted(group_lines(inside), key=lambda line: min(w.centre[1] for w in line))
+        phrases = [split_phrases(line) for line in lines]
+        found: dict[int, list[tuple[int, int]]] = {}  # line just under a title block -> the titles' column ranges
+        for k, line_phrases in enumerate(phrases):
+            for phrase in line_phrases:
+                first, last = reach(phrase)
+                if first == last or not any(sum(ch.isalpha() for ch in w.text) >= 2 for w in phrase):
+                    continue
+                under = next((m for m in range(k + 1, len(lines))
+                              if sum(first <= a and b <= last for a, b in map(reach, phrases[m])) >= 2), None)  # fmt: skip
+                if under is not None:
+                    found.setdefault(under, []).append((first, last))
+        if not found:
+            out.append(row)
+            continue
+        spread = [len({column_of(w) for w in line}) >= 2 for line in lines]
+        start = min(found)
+        cuts = sorted(set(found) | {m for m in range(start + 1, len(lines)) if spread[m - 1] and spread[m]})
+        top = row[1]
+        for m in [*cuts, len(lines)]:
+            bottom = (
+                row[3]
+                if m == len(lines)
+                else (max(w.centre[1] for w in lines[m - 1]) + min(w.centre[1] for w in lines[m])) / 2
+            )
+            out.append((row[0], top, row[2], bottom))
+            for first, last in found.get(m, []):
+                titles.append((columns[first][0], top, columns[last][2], bottom))
+            top = bottom
+    return out, titles  # fmt: skip
+
+
+def _one_box_per_cell(
+    rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word], cells: list[list[list[Word]]]
+) -> list[Box]:
     """Return the spanning boxes with the model's duplicates left out: a box whose grid positions lie within another
     box's and which holds the same words is the same printed cell drawn twice; the box covering more positions stays
     (the first one when both cover the same). A box holding other words is another cell, whatever it overlaps."""
-    covered = [
-        {(i, j) for i, row in enumerate(rows) for j, column in enumerate(columns)
-         if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5}
-        for span in spans
-    ]  # fmt: skip
+    covered = [set(_covered(span, rows, columns, cells)) for span in spans]
     held = [{id(w) for w in words_inside(words, span)} for span in spans]
     dropped = set()
     for k in range(len(spans)):

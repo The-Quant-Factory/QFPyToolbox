@@ -34,7 +34,7 @@ __all__ = [
 ]
 
 _NUMBER = re.compile(r"^\*?[-+−]?\(?\d+(?:[.,  ]\d+)*\)?\s*%?$")
-_YEAR = re.compile(r"^(19|20)\d\d\*{0,2}$")
+_YEAR = re.compile(r"^\*{0,2}(19|20)\d\d\*{0,2}$")  # "*2026": a provisional year
 
 
 @dataclass

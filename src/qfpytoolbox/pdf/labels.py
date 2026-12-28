@@ -398,14 +398,36 @@ def _cut_between(table: _Table, sequence: list[int], step: float | None) -> int 
     return widest if clear and fits else None
 
 
+def _blocked(table: _Table, undecided: list[list[int]]) -> set[int | None]:
+    """Return the rows that keep the structure's label: those on either side of an undecided run, then each row whose
+    new label would lose a word of the structure's label that no rewritten or kept label holds."""
+    blocked = {table.owner.get(run[0] - 1) for run in undecided} | {table.owner.get(run[-1] + 1) for run in undecided}
+    while True:
+        new: dict[int, Counter] = {}
+        for k, row in table.owner.items():
+            if row not in blocked:
+                new.setdefault(row, Counter()).update(t for w in table.lines[k].words for t in text_tokens(w.text))
+        held = sum(new.values(), Counter())
+        for i in range(table.header, len(table.grid)):
+            if i not in new and table.label < len(table.grid[i]):
+                held.update(text_tokens(table.grid[i][table.label]))
+        losing = {row for row in new if table.label < len(table.grid[row])
+                  and Counter(text_tokens(table.grid[row][table.label])) - held}  # fmt: skip
+        if not losing:
+            return blocked
+        blocked |= losing
+
+
 def _rewrite(
     table: _Table, undecided: list[list[int]], report: LabelReport
 ) -> tuple[Grid, dict[int, list[Word]], set[int]]:
     """Write the new labels; drop label-only rows whose words all went to value rows (fragments).
 
-    The rows on either side of an undecided run keep the structure's labels.
+    The rows on either side of an undecided run keep the structure's labels, and so does a row whose new label would
+    drop a word the structure placed and no other row takes (a line given to a row that keeps its label is written
+    nowhere: Repères p. 2, public finance).
     """
-    blocked = {table.owner.get(run[0] - 1) for run in undecided} | {table.owner.get(run[-1] + 1) for run in undecided}
+    blocked = _blocked(table, undecided)
     words_of: dict[int, list[Word]] = {}
     for k, row in sorted(table.owner.items()):
         if row not in blocked:
@@ -435,7 +457,7 @@ def _check(
     """Record the label checks and the reasons a table's labels may not be trusted."""
     grid, label, lines = table.grid, table.label, table.lines
     first, last = min(a for a, _ in table.anchors.values()), max(b for _, b in table.anchors.values())
-    blocked = {table.owner.get(run[0] - 1) for run in undecided} | {table.owner.get(run[-1] + 1) for run in undecided}
+    blocked = _blocked(table, undecided)
     skipped = {f for run in undecided for f in run} | {k for k, i in table.owner.items() if i in blocked}
     unplaced = [line.text for k, line in enumerate(lines)
                 if k not in table.owner and k not in skipped and first - 0.5 * table.height <= line.top <= last]  # fmt: skip
