@@ -229,3 +229,92 @@ def test_g7_a_year_over_two_sub_headers_on_one_model_row_keeps_its_box() -> None
 
     assert all("2025" in cell for cell in placement.grid[0][1:])
     assert placement.grid[1][1:] == ["Area", "Number"]
+
+
+P22_COLUMNS = [(22.5, 410, 178.1, 560), (178.4, 410, 259.4, 560), (260.1, 410, 403.4, 560)]
+P22_ROWS = [(22.5, 471.8, 403.4, 482.6), (22.5, 482.6, 403.4, 493.5), (22.5, 493.5, 403.4, 504.8), (22.5, 504.8, 403.4, 516.0),
+            (22.5, 516.0, 403.4, 527.0)]  # fmt: skip
+
+
+def p22_words(second_value: str | None = None) -> list[Word]:
+    """Employment by branch: a label wrapped over two lines, its share printed on the second line."""
+    out = [word("Trade", 24, 473, 25, 8), word("15.1", 236, 473, 16, 8), word("التجارة", 365, 473, 30, 8)]
+    out += [word("Transport", 24, 484, 40, 8), word("5.9", 240, 484, 12, 8), word("النقل", 370, 484, 25, 8)]
+    out += [word(t, x, 495, w, 8) for t, x, w in (("Public", 24, 26), ("administrations", 52, 56), ("and", 110, 14),
+                                                  ("Social", 127, 24), ("الإدارة", 350, 30), ("الخدمات", 300, 30))]  # fmt: skip
+    out += [word(t, x, 506, w, 8) for t, x, w in (("services", 24, 33), ("provided", 60, 35), ("to", 98, 8),
+                                                  ("community", 108, 42), ("11.2", 236, 16), ("الاجتماعية", 330, 45))]  # fmt: skip
+    if second_value:
+        out.append(word(second_value, 236, 495, 16, 8))
+    return out + [word("Other", 24, 518, 22, 8), word("17.4", 236, 518, 16, 8), word("أخرى", 370, 518, 25, 8)]
+
+
+RULES = [
+    (23, 471.4, 404, 471.4),
+    (23, 482.4, 404, 482.4),
+    (23, 493.4, 404, 493.4),
+    (23, 515.4, 404, 515.4),
+    (23, 526.4, 404, 526.4),
+]
+
+
+def test_g8_a_label_wrapped_inside_one_ruled_row_is_one_row() -> None:
+    """Census p. 22: each row is ruled; "Public administrations and Social / services provided to community" has no
+    rule between its lines, and the model gave each line a row: the first came out as a row with no value."""
+    placement = place_words(P22_ROWS, P22_COLUMNS, [], p22_words(), RULES)
+
+    assert placement.grid == [
+        ["Trade", "15.1", "التجارة"],
+        ["Transport", "5.9", "النقل"],
+        ["Public administrations and Social services provided to community", "11.2", "الإدارة الخدمات الاجتماعية"],
+        ["Other", "17.4", "أخرى"],
+    ]
+
+
+def test_g8_two_value_rows_with_no_rule_between_them_stay_two_rows() -> None:
+    """A table ruled by pairs (two rows of values, say males and females, under one rule) keeps both rows."""
+    placement = place_words(P22_ROWS, P22_COLUMNS, [], p22_words(second_value="3.1"), RULES)
+
+    assert len(placement.grid) == 5
+
+
+def test_g8_without_rules_the_rows_are_kept() -> None:
+    """No rule says where a row ends: the model's rows stand."""
+    placement = place_words(P22_ROWS, P22_COLUMNS, [], p22_words())
+
+    assert len(placement.grid) == 5
+
+
+def test_g8_a_section_heading_ruled_with_its_one_row_stays_a_row() -> None:
+    """Note de conjoncture p. 2, energy and mines: each section heading and its one row sit between two rules. No
+    two rows of values are ruled apart, so nothing says the table rules each row."""
+    rows = [(20, 100, 300, 110), (20, 110, 300, 120), (20, 120, 300, 130), (20, 130, 300, 140)]
+    columns = [(20, 90, 200, 150), (200, 90, 300, 150)]
+    words = [word("Energie", 22, 101, 30, 8), word("Electricity", 22, 111, 40, 8), word("36 830", 250, 111, 25, 8),
+             word("Mines", 22, 121, 25, 8), word("Phosphates", 22, 131, 40, 8), word("28 414", 250, 131, 25, 8)]  # fmt: skip
+    rules = [(20, 99.5, 300, 99.5), (20, 120, 300, 120), (20, 140.5, 300, 140.5)]
+    placement = place_words(rows, columns, [], words, rules)
+
+    assert [r[0] for r in placement.grid] == ["Energie", "Electricity", "Mines", "Phosphates"]
+
+
+def test_g8_a_heading_under_a_row_ruled_off_between_their_words_stays_a_row() -> None:
+    """Comptes nationaux p. 9: "Revenu national brut disponible par secteur", on its own band, under the row of that
+    total; the band's edge (508.8) lies between the two rows' words, 4 points off the model's cut (504.6)."""
+    rows = [
+        (34, 459, 560, 474),
+        (34, 474, 560, 489),
+        (34, 489.1, 560, 504.4),
+        (34, 504.7, 560, 520.4),
+        (34, 530.2, 560, 545.8),
+    ]
+    columns = [(34, 470, 400, 550), (400, 470, 560, 550)]
+    words = [word("Autres", 36, 462, 30, 9), word("752", 450, 462, 15, 9), word("Excédent", 36, 477, 40, 9), word("406 926", 450, 477, 30, 9),
+             word("Revenu", 36, 498.3, 35, 9.1), word("1 592 724", 450, 498.3, 40, 9.1),
+             word("Revenu", 36, 513.2, 35, 9), word("secteur", 80, 513.2, 35, 9),
+             word("Sociétés", 36, 533, 35, 9), word("226 408", 450, 533, 30, 9)]  # fmt: skip
+    rules = [(34, 458, 560, 458), (34, 473, 560, 473), (34, 489.5, 560, 489.5), (34, 508.8, 560, 508.8), (34, 523.7, 560, 523.7),
+             (34, 546, 560, 546)]  # fmt: skip
+    placement = place_words(rows, columns, [], words, rules)
+
+    assert len(placement.grid) == 5

@@ -65,6 +65,7 @@ def place_words(
     rows, columns = sorted(rows, key=lambda b: b[1]), sorted(columns, key=lambda b: b[0])
     rows = _without_duplicate_rows(rows, words)
     rows, titles = _printed_rows(rows, columns, words)
+    rows = _wrapped_rows(rows, columns, words, rulings, seams)
     spans = [*spans, *titles]
     cells: list[list[list[Word]]] = [[[] for _ in columns] for _ in rows]
     for word in words:
@@ -286,27 +287,84 @@ def _crossed_by_a_line(span: Box, rows: list[Box], rulings: Sequence[Box], seams
     """Return True when visible horizontal lines cross a spanning box's whole width between two rows it covers.
 
     A line between two rows says they are two cells (Comptes nationaux p. 13: a code box drawn over its row and the
-    section row below). The line may come in pieces, one per filled cell edge. A seam (two fills of one colour
-    meeting) is not one a reader sees.
+    section row below).
     """
     inner = [r for r in rows if _covered_share(span, (span[0], r[1], span[2], r[3])) > 0.5]
-    for above, below in zip(inner, inner[1:], strict=False):
-        cut = (above[3] + below[1]) / 2
-        pieces = sorted(
-            (max(x0, span[0]), min(x1, span[2]))
-            for x0, top, x1, bottom in rulings
-            if bottom - top <= 2 and abs((top + bottom) / 2 - cut) <= 3 and x1 > span[0] and x0 < span[2]
-            and not any(abs((t + b) / 2 - (top + bottom) / 2) < 1 and sx0 <= x0 + 1 and sx1 >= x1 - 1
-                        for sx0, t, sx1, b in seams)
+    return any(_ruled_across((above[3] + below[1]) / 2, span[0], span[2], rulings, seams)
+               for above, below in zip(inner, inner[1:], strict=False))  # fmt: skip
+
+
+def _ruled_across(y: float, x0: float, x1: float, rulings: Sequence[Box], seams: Sequence[Box]) -> bool:
+    """Return True when visible horizontal lines within 3 points of ``y`` run from ``x0`` to ``x1``. A line may come
+    in pieces, one per filled cell edge; a seam (two fills of one colour meeting) is not one a reader sees."""
+    pieces = sorted(
+        (max(rx0, x0), min(rx1, x1))
+        for rx0, top, rx1, bottom in rulings
+        if bottom - top <= 2 and abs((top + bottom) / 2 - y) <= 3 and rx1 > x0 and rx0 < x1
+        and not any(abs((t + b) / 2 - (top + bottom) / 2) < 1 and sx0 <= rx0 + 1 and sx1 >= rx1 - 1
+                    for sx0, t, sx1, b in seams)
+    )  # fmt: skip
+    reach = x0
+    for start, end in pieces:
+        if start > reach + 2:
+            break
+        reach = max(reach, end)
+    return reach >= x1 - 2
+
+
+_NUMBER = re.compile(r"[-+(]?\d[\d\s.,]*%?\)?\*?|[-–—]")  # a value: a number, or a dash for none
+
+
+def _wrapped_rows(
+    rows: list[Box], columns: list[Box], words: list[Word], rulings: Sequence[Box], seams: Sequence[Box]
+) -> list[Box]:
+    """Return the row boxes with a label wrapped inside one ruled row joined back (census p. 22: "Public
+    administrations and Social / services provided to community", one line per model row, its share on the second).
+
+    Only in a table that rules its rows: a rule between every two neighbouring rows of values. Two neighbouring rows
+    are then one when a rule runs above the first and below the second and none between their words, and one of the
+    two holds no value and lies below the first row of values. A section heading ruled with its one row stays (no
+    two rows of values ruled apart: energy and mines, Note de conjoncture p. 2); so do two rows of values under one
+    rule (a table ruled by pairs).
+    """
+    if not rulings or len(rows) < 2 or not columns:
+        return rows
+    x0, x1 = min(c[0] for c in columns), max(c[2] for c in columns)
+    bands = [(r[1], r[3]) for r in rows]
+    numbered = [False] * len(rows)
+    centres: list[list[float]] = [[] for _ in rows]  # word boxes run past their glyphs: their centres do not
+    for w in words:
+        k = _deepest(w.centre[1], bands)
+        if k is not None and x0 <= w.centre[0] <= x1:
+            numbered[k] = numbered[k] or bool(_NUMBER.fullmatch(w.text))
+            centres[k].append(w.centre[1])
+    middle = [(r[1] + r[3]) / 2 for r in rows]
+    levels = sorted({(top + bottom) / 2 for rx0, top, rx1, bottom in rulings if bottom - top <= 2})
+
+    def ruled(k: int) -> bool:  # a rule between the words of rows k - 1 and k (k == len(rows): below the last row)
+        low = rows[0][1] - 3 if k == 0 else max(centres[k - 1], default=middle[k - 1])
+        high = rows[-1][3] + 3 if k == len(rows) else min(centres[k], default=middle[k])
+        return any(low <= y <= high and _ruled_across(y, x0, x1, rulings, seams) for y in levels)
+
+    pairs = [k for k in range(1, len(rows)) if numbered[k - 1] and numbered[k]]
+    if len(pairs) < 2 or not all(ruled(k) for k in pairs):
+        return rows
+    first = numbered.index(True)
+    out: list[Box] = []
+    k = 0
+    while k < len(rows):
+        joined = (
+            k + 1 < len(rows) and k > first and numbered[k] != numbered[k + 1]
+            and ruled(k) and ruled(k + 2) and not ruled(k + 1)
         )  # fmt: skip
-        reach = span[0]
-        for start, end in pieces:
-            if start > reach + 2:
-                break
-            reach = max(reach, end)
-        if reach >= span[2] - 2:
-            return True
-    return False
+        if joined:
+            upper, lower = rows[k], rows[k + 1]
+            out.append((min(upper[0], lower[0]), upper[1], max(upper[2], lower[2]), lower[3]))
+            k += 2
+        else:
+            out.append(rows[k])
+            k += 1
+    return out
 
 
 def _rectangle(positions: list[tuple[int, int]], plan: list[tuple[int, tuple[float, float] | None]]) -> Merge | None:
