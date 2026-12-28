@@ -85,18 +85,43 @@ def drawn_lines(path: str, page_number: int) -> tuple[list[Box], list[Box]]:
     """Return a page's ruling lines (:func:`ruling_segments`) and, among them, the fill seams (:func:`fill_seams`)."""
     import pdfplumber  # noqa: PLC0415
 
-    out: list[Box] = []
     with pdfplumber.open(path) as pdf:
         page = pdf.pages[page_number - 1]
-        out += [(line["x0"], line["top"], line["x1"], line["bottom"]) for line in page.lines]
-        for rect in page.rects:
-            x0, top, x1, bottom = rect["x0"], rect["top"], rect["x1"], rect["bottom"]
-            if min(rect["width"], rect["height"]) < 2:
-                out.append((x0, top, x1, bottom))
-            else:
-                out += [(x0, top, x1, top), (x0, bottom, x1, bottom), (x0, top, x0, bottom), (x1, top, x1, bottom)]
-        seams = fill_seams(page.rects, page.lines)
-    return out, seams
+        return lines_and_seams(page.lines, page.rects)
+
+
+def lines_and_seams(lines: Sequence[dict], rects: Sequence[dict]) -> tuple[list[Box], list[Box]]:
+    """Return the ruling lines and fill seams of a page's pdfplumber ``lines`` and ``rects``.
+
+    A thin line is a line. A rectangle 2 points thick or more gives its four edges. So does a stroke 2 points wide or
+    more: it is a band, and pdfplumber gives its points, not its width (Maroc en chiffres p. 90: grey bands drawn as
+    11-point strokes came out as lines through the middle of their text).
+    """
+    out: list[Box] = []
+    thin: list[dict] = []
+    bands: list[dict] = []
+    for line in lines:
+        width = line.get("linewidth") or 0.0
+        if width < 2:
+            thin.append(line)
+            out.append((line["x0"], line["top"], line["x1"], line["bottom"]))
+            continue
+        half = width / 2
+        if line["x1"] - line["x0"] >= line["bottom"] - line["top"]:  # horizontal
+            middle = (line["top"] + line["bottom"]) / 2
+            x0, top, x1, bottom = line["x0"], middle - half, line["x1"], middle + half
+        else:
+            middle = (line["x0"] + line["x1"]) / 2
+            x0, top, x1, bottom = middle - half, line["top"], middle + half, line["bottom"]
+        bands.append({"x0": x0, "x1": x1, "top": top, "bottom": bottom, "width": x1 - x0, "height": bottom - top,
+                      "stroke": False, "fill": True, "non_stroking_color": line.get("stroking_color")})  # fmt: skip
+    for rect in [*rects, *bands]:
+        x0, top, x1, bottom = rect["x0"], rect["top"], rect["x1"], rect["bottom"]
+        if min(rect["width"], rect["height"]) < 2:
+            out.append((x0, top, x1, bottom))
+        else:
+            out += [(x0, top, x1, top), (x0, bottom, x1, bottom), (x0, top, x0, bottom), (x1, top, x1, bottom)]
+    return out, fill_seams([*rects, *bands], thin)
 
 
 def fill_seams(rects: Sequence[dict], lines: Sequence[dict] = ()) -> list[Box]:

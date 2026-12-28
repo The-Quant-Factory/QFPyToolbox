@@ -7,7 +7,7 @@ is not one a reader sees.
 
 from __future__ import annotations
 
-from qfpytoolbox.pdf.header_check import check_header, fill_seams
+from qfpytoolbox.pdf.header_check import check_header, fill_seams, lines_and_seams
 from qfpytoolbox.pdf.refill import Cell, refill
 from qfpytoolbox.pdf.words import Word
 
@@ -150,3 +150,26 @@ def test_h5_only_touching_fills_of_one_colour_make_a_seam() -> None:
     stacked = [fill(36, 87, 0.9, top=380, bottom=395.8), fill(36, 87, 0.9, top=395.8, bottom=411.3)]
     assert fill_seams(stacked) == [(36, 395.8, 87, 395.8)]  # one above the other: a horizontal seam
     assert fill_seams([stacked[0], fill(36, 87, 0.5, top=395.8, bottom=411.3)]) == []
+
+
+def stroke(y: float, width: float, colour: float = 0.5, x0: float = 23.0, x1: float = 403.0) -> dict:
+    """Return a horizontal stroked line as pdfplumber gives it: its points, not its width."""
+    return {"x0": x0, "x1": x1, "top": y, "bottom": y, "linewidth": width, "stroking_color": colour}
+
+
+def test_h6_a_thick_stroke_is_a_band_its_edges_are_the_lines() -> None:
+    """Maroc en chiffres p. 90: grey bands drawn as 11-point strokes came out as lines through the middle of their
+    text ("In thousands of tonnes"); a reader sees the band's edges."""
+    lines, seams = lines_and_seams([stroke(145.2, 11.0), stroke(166.8, 0.15, (0, 0, 0))], [])
+
+    assert (23.0, 139.7, 403.0, 139.7) in lines and (23.0, 150.7, 403.0, 150.7) in lines
+    assert (23.0, 145.2, 403.0, 145.2) not in lines
+    assert (23.0, 166.8, 403.0, 166.8) in lines  # a thin line stays as it is
+    assert seams == []
+
+
+def test_h6_two_touching_bands_of_one_colour_leave_a_seam() -> None:
+    """Two grey strokes stacked edge to edge read as one band: no line shows where they meet."""
+    _, seams = lines_and_seams([stroke(100.0, 10.0), stroke(110.0, 10.0)], [])
+
+    assert seams == [(23.0, 105.0, 403.0, 105.0)]

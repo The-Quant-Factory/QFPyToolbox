@@ -318,3 +318,31 @@ def test_g8_a_heading_under_a_row_ruled_off_between_their_words_stays_a_row() ->
     placement = place_words(rows, columns, [], words, rules)
 
     assert len(placement.grid) == 5
+
+
+def test_g8_a_label_only_row_under_a_row_of_values_stays_a_row() -> None:
+    """Maroc en chiffres p. 55: "including : Sardines", set in, under "Weight (ton)" and no rule between them; a
+    wrapped label prints its values on its last line, so a row with no value under one is a heading."""
+    rows = [
+        (22, 161.5, 403, 175.6),
+        (22, 175.8, 403, 189.9),
+        (22, 190.3, 403, 204.6),
+        (22, 205.0, 403, 219.1),
+        (22, 219.1, 403, 232.9),
+    ]
+    columns = [(22, 160, 250, 240), (250, 160, 403, 240)]
+    words = [word("Weight", 24, 164, 30, 9), word("1 105 327", 300, 164, 40, 9),
+             word("Value", 24, 178, 25, 9), word("3 520 394", 300, 178, 40, 9),
+             word("Weight", 24, 193, 30, 9), word("909 460", 300, 193, 35, 9),
+             word("including", 30, 207, 40, 9), word("Sardines", 75, 207, 40, 9),
+             word("Weight", 34, 221, 30, 9), word("419 277", 300, 221, 35, 9)]  # fmt: skip
+    rules = [
+        (23, 161.2, 403, 161.2),
+        (23, 175.5, 403, 175.5),
+        (23, 190.9, 403, 190.9),
+        (23, 218.9, 403, 218.9),
+        (23, 232.9, 403, 232.9),
+    ]
+    placement = place_words(rows, columns, [], words, rules)
+
+    assert len(placement.grid) == 5

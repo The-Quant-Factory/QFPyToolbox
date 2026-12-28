@@ -322,10 +322,11 @@ def _wrapped_rows(
     administrations and Social / services provided to community", one line per model row, its share on the second).
 
     Only in a table that rules its rows: a rule between every two neighbouring rows of values. Two neighbouring rows
-    are then one when a rule runs above the first and below the second and none between their words, and one of the
-    two holds no value and lies below the first row of values. A section heading ruled with its one row stays (no
-    two rows of values ruled apart: energy and mines, Note de conjoncture p. 2); so do two rows of values under one
-    rule (a table ruled by pairs).
+    are then one when a rule runs above the first and below the second and none between their words, and the first
+    holds no value, the second does (a wrapped label prints its values on its last line), below the first row of
+    values. A section heading ruled with its one row stays (no two rows of values ruled apart: energy and mines,
+    Note de conjoncture p. 2); so does a row with no value under one (Maroc en chiffres p. 55: "including :
+    Sardines"), and two rows of values under one rule (a table ruled by pairs).
     """
     if not rulings or len(rows) < 2 or not columns:
         return rows
@@ -354,7 +355,7 @@ def _wrapped_rows(
     k = 0
     while k < len(rows):
         joined = (
-            k + 1 < len(rows) and k > first and numbered[k] != numbered[k + 1]
+            k + 1 < len(rows) and k > first and not numbered[k] and numbered[k + 1]
             and ruled(k) and ruled(k + 2) and not ruled(k + 1)
         )  # fmt: skip
         if joined:
