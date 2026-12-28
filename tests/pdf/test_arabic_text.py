@@ -83,6 +83,16 @@ def test_a8_a_taller_word_touching_a_line_starts_the_next_line() -> None:
     assert join_words(words) == "كيفية استعمال تجهيزات المسكن"
 
 
+def test_a10_a_smaller_line_just_under_a_line_is_the_next_line() -> None:
+    """Census p. 12, "عدد الجماعات / Number of communes": the English line is smaller and touches the Arabic line by
+    1 point; its words were taken for raised marks ("Number الجماعات of communes عدد"). A raised mark's centre lies
+    inside the line it marks."""
+    words = [Word("الجماعات", 186.0, 84.4, 216.0, 94.9), Word("عدد", 218.0, 84.4, 230.0, 94.9),
+             Word("Number", 176.0, 93.85, 201.0, 101.17), Word("of", 203.0, 93.85, 210.0, 101.17),
+             Word("communes", 212.0, 93.85, 247.0, 101.17)]  # fmt: skip
+    assert join_words(words) == "عدد الجماعات Number of communes"
+
+
 def test_a9_correct_lines_are_unchanged() -> None:
     assert join_words([Word("2023", 100, 100, 130, 110), Word("*", 130.5, 98, 134, 104)]) == "2023 *"
     assert join_words(line(("Taux", 100, 130), ("de", 132, 145), ("chômage", 147, 190))) == "Taux de chômage"

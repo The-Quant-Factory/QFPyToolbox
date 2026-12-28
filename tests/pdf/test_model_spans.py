@@ -177,3 +177,55 @@ def test_g6_a_value_inside_two_overlapping_column_boxes_is_written_once() -> Non
 
     assert placement.grid[0].count("146") == 1
     assert placement.doubled == []
+
+
+P12_COLUMNS = [(20, 80, 140, 160), (140, 80, 196, 160), (196, 80, 250, 160), (250, 80, 306, 160)]
+P12_ROWS = [(20, 80, 306, 99), (20, 99, 306, 120), (20, 120, 306, 135)]
+
+
+def p12_words() -> list[Word]:
+    """Census p. 12: a two-line group header over Total, Rural and Urban, their sub-headers, one value row."""
+    group = [word("Communes", 200, 82, 50, 8)]  # the first line, centred over the three columns
+    second = [word("Number", 176, 94, 25, 7), word("of", 203, 94, 7, 7), word("communes", 212, 94, 35, 7)]
+    subs = [word(t, 155 + 54 * j, 106, 25, 8) for j, t in enumerate(["Total", "Rural", "Urban"])]
+    values = [word(v, 160 + 54 * j, 123, 15, 8) for j, v in enumerate(["146", "129", "17"])]
+    return [*group, *second, *subs, word("Tanger", 24, 123, 40, 8), *values]
+
+
+def test_g7_a_box_over_two_separately_printed_cells_is_no_merged_cell() -> None:
+    """Census p. 12: a box over "Total" and "Rural" (and the lower half of "Number of") wrote both into both
+    columns; each sub-header is printed apart, in its own column."""
+    group = (140, 80, 306, 92)  # the first line only: the second line's centres (97.5) lie under it
+    both = (150, 96, 230, 119)  # over Total and Rural, and the centres of "Number" and "of"
+    placement = place_words(P12_ROWS, P12_COLUMNS, [group, both], p12_words())
+
+    assert placement.grid[1] == ["", "Total", "Rural", "Urban"]
+    assert placement.grid[2] == ["Tanger", "146", "129", "17"]
+
+
+def test_g7_a_merged_cell_keeps_its_cells_words_and_the_rest_of_their_phrase() -> None:
+    """Census p. 12: the group header's box held its first line; "Number of" lay in the cells it took, outside the
+    box, and was lost; "communes", the same phrase, stayed alone in the third column."""
+    group = (140, 80, 306, 92)
+    placement = place_words(P12_ROWS, P12_COLUMNS, [group], p12_words())
+
+    assert placement.grid[0] == ["", *["Communes Number of communes"] * 3]
+    assert Merge(0, 1, 1, 3) in placement.merged
+    assert placement.unplaced == []
+    assert placement.doubled == []
+
+
+def test_g7_a_year_over_two_sub_headers_on_one_model_row_keeps_its_box() -> None:
+    """Census p. 78: "2025", raised over Area and Number, shares one model row with the Arabic sub-headers printed
+    apart under it; the box holds a line of its own (the year), so it is a merged cell and both columns keep 2025."""
+    columns = [(22, 340, 123.5, 450), (123.6, 340, 180.9, 450), (181.4, 340, 219, 450)]
+    rows = [(22, 342.2, 219, 358.5), (22, 358.7, 219, 376.8), (22, 377.2, 219, 394)]
+    words = [Word("2025", 177.6, 343.8, 194.9, 351.9), Word("المساحة", 147.6, 348.1, 176.1, 360.7),
+             Word("العدد", 196.0, 348.1, 213.1, 360.7), Word("Region", 24.1, 355.3, 48.7, 363.5),
+             Word("Area", 160.8, 365.4, 175.7, 373.5), Word("Number", 187.3, 365.4, 212.7, 373.5),
+             Word("Tanger", 24, 380, 60, 388), Word("4 951.96", 140, 380, 175, 388), Word("16 912", 190, 380, 215, 388)]  # fmt: skip
+    year = (123.4, 342.0, 218.4, 358.3)
+    placement = place_words(rows, columns, [year], words)
+
+    assert all("2025" in cell for cell in placement.grid[0][1:])
+    assert placement.grid[1][1:] == ["Area", "Number"]

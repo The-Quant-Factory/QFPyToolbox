@@ -78,7 +78,7 @@ def place_words(
     plan = split_rows(cells)
     text = [[join_words(in_band(cell, band)) for cell in cells[i]] for i, band in plan]
     spans = [span for span in _one_box_per_cell(rows, columns, spans, words, cells)
-             if not _crossed_by_a_line(span, rows, rulings, seams)]  # fmt: skip
+             if not _crossed_by_a_line(span, rows, rulings, seams) and not _separate_cells(span, rows, columns, cells)]  # fmt: skip
     owner: dict[tuple[int, int], tuple[float, int]] = {}
     for k, span in enumerate(spans):
         shares = {
@@ -103,6 +103,8 @@ def place_words(
                 del owner[(i, j)]
             continue
         inside = words_inside(words, spans[k])
+        held = {id(w) for w in inside}
+        inside += [w for i, j in positions for w in cells[i][j] if id(w) not in held]
         value = join_words(inside)
         for word in inside:
             uses[id(word)] += 1
@@ -128,12 +130,41 @@ def place_words(
 def _covered(span: Box, rows: list[Box], columns: list[Box], cells: list[list[list[Word]]]) -> list[tuple[int, int]]:
     """Return the grid positions a spanning box covers by more than half, leaving out a position whose own words all
     lie outside the box: they are another cell's (Repères p. 2: a box over a title line reaching half-way down the
-    year line under it)."""
-    return [
-        (i, j) for i, row in enumerate(rows) for j, column in enumerate(columns)
-        if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5
-        and (not cells[i][j] or any(centre_inside(w, span) for w in cells[i][j]))
-    ]  # fmt: skip
+    year line under it), unless one of them continues a phrase of a position kept (census p. 12: "communes" after
+    "Number of")."""
+    shared = [(i, j) for i, row in enumerate(rows) for j, column in enumerate(columns)
+              if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5]  # fmt: skip
+    kept = [(i, j) for i, j in shared if not cells[i][j] or any(centre_inside(w, span) for w in cells[i][j])]
+    held = [w for i, j in kept for w in cells[i][j]]
+    more = []
+    for i, j in shared:
+        if (i, j) in kept:
+            continue
+        own = {id(w) for w in cells[i][j]}
+        for line in group_lines([*held, *cells[i][j]]):
+            if any(any(id(w) in own for w in phrase) and any(id(w) not in own for w in phrase)
+                   for phrase in split_phrases(line)):  # fmt: skip
+                more.append((i, j))
+                break
+    return sorted([*kept, *more])
+
+
+def _separate_cells(span: Box, rows: list[Box], columns: list[Box], cells: list[list[list[Word]]]) -> bool:
+    """Return True when every line of a spanning box's words, in the positions it covers, holds phrases printed apart
+    in different columns: those are separate cells, not one merged cell (census p. 12: a box over the sub-headers
+    "Total" and "Rural"). A line of one phrase keeps the box (census p. 78: "2025" over Area and Number)."""
+    bands = [(c[0], c[2]) for c in columns]
+    held = [w for i, j in _covered(span, rows, columns, cells) for w in cells[i][j] if centre_inside(w, span)]
+    lines = group_lines(held)
+    for line in lines:
+        homes = set()
+        for phrase in split_phrases(line):
+            reach = {_deepest(w.centre[0], bands) for w in phrase}
+            if len(reach) == 1 and None not in reach:
+                homes |= reach
+        if len(homes) < 2:
+            return False
+    return bool(lines)
 
 
 def _deepest(position: float, bands: list[tuple[float, float]]) -> int | None:

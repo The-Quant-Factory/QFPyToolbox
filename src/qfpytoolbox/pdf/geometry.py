@@ -117,8 +117,8 @@ def _reading_order_brackets(text: str) -> str:
 def join_words(words: Sequence[Word]) -> str:
     """Return the text of one cell or block: lines top to bottom, words left to right (right to left for Arabic).
 
-    A raised mark (``2023*``, ``Santé(1)``) is smaller than its word and overlaps it vertically: it shares the word's
-    line and never comes out first.
+    A raised mark (``2023*``, ``Santé(1)``) is smaller than its word and has its centre inside the word's line: it
+    shares that line and never comes out first. A smaller line just under a line, touching it, is the next line.
     """
     middles = {id(word): _line_middle(word, words) for word in words}
     lines: list[list] = []  # [middle, words, top, bottom]
@@ -127,9 +127,7 @@ def join_words(words: Sequence[Word]) -> str:
         if lines:
             line_middle, _, top, bottom = lines[-1]
             smaller, larger = sorted((word.height, bottom - top))
-            raised = (
-                word.height < 0.85 * (bottom - top) and word.bottom > top and word.top < bottom
-            )  # a mark is smaller
+            raised = word.height < 0.85 * (bottom - top) and top < word.centre[1] < bottom  # smaller, centre inside
             if abs(middle - line_middle) <= 0.5 * max(word.height, 1) or raised:
                 lines[-1][1].append(word)
                 if word.height > bottom - top:
