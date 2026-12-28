@@ -104,3 +104,51 @@ def test_g4_a_line_drawn_in_pieces_still_splits_a_box() -> None:
     placement = place_words(rows, columns, boxes, words, rulings=pieces)
 
     assert placement.grid[:2] == [["", ""], ["Code", "Opérations"]]
+
+
+HEADER_COLUMNS = [(20, 80, 140, 200), (140, 80, 196, 200), (196, 80, 250, 200), (250, 80, 310, 200)]
+
+
+def header_words() -> list[Word]:
+    """Return a two-line header band over 89-118 (Census p. 15 shape) and one body row at 121."""
+    first = [word("Region", 24, 92), word("Sum", 160, 92, 20), word("Rur.", 215, 92, 20), word("Urb.", 270, 92, 20)]
+    second = [word("Province", 24, 105, 40), word("Total", 160, 105, 25), word("Rural", 215, 105, 25),
+              word("Urban", 270, 105, 25)]  # fmt: skip
+    body = [
+        word("Tanger", 24, 121),
+        word("4 066", 160, 121, 25),
+        word("1 380", 215, 121, 25),
+        word("2 686", 270, 121, 25),
+    ]
+    return first + second + body
+
+
+def test_g5_a_word_between_two_rows_goes_to_the_cell_box_holding_it() -> None:
+    """Census p. 15: the row box holds the header's first line only; the model's cell boxes cover both lines down to
+    the next row. The second line was in no cell: 11 words lost, no column named."""
+    rows = [(20, 89, 310, 99), (20, 118, 310, 132)]
+    cells = [(22, 89, 140, 118), (140, 89, 196, 118), (197, 90, 247, 119), (250, 89, 310, 118)]
+    placement = place_words(rows, HEADER_COLUMNS, cells, header_words())
+
+    assert placement.grid == [["Region Province", "Sum Total", "Rur. Rural", "Urb. Urban"],
+                              ["Tanger", "4 066", "1 380", "2 686"]]  # fmt: skip
+    assert placement.unplaced == []
+
+
+def test_g5_a_cell_box_reaching_into_the_next_row_still_claims_its_word() -> None:
+    """A cell box reaching 3 points into the next row's box covers one position: its word between the rows is its."""
+    rows = [(20, 89, 310, 99), (20, 112, 310, 132)]
+    words = [word("Region", 24, 92), word("Total", 160, 102, 25), word("Tanger", 24, 118), word("4 066", 160, 118, 25)]
+    placement = place_words(rows, HEADER_COLUMNS, [(140, 89, 196, 115)], words)
+
+    assert [row[:2] for row in placement.grid] == [["Region", "Total"], ["Tanger", "4 066"]]
+
+
+def test_g5_a_box_in_one_column_claims_no_word_of_another_column() -> None:
+    """Census p. 70: a label box in column 0 over two rows; "RGPH-2014", between two rows in another column, is no
+    word of it and stays in no cell."""
+    rows = [(20, 89, 310, 99), (20, 118, 310, 132)]
+    words = [word("Region", 24, 92), word("RGPH", 215, 104, 25), word("Tanger", 24, 121), word("4 066", 160, 121, 25)]
+    placement = place_words(rows, HEADER_COLUMNS, [(22, 89, 140, 118)], words)
+
+    assert [w.text for w in placement.unplaced] == ["RGPH"]

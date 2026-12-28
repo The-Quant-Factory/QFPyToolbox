@@ -49,6 +49,7 @@ def place_words(
     """Return the grid of row and column boxes (points) filled with the words whose centre each cell holds, its merged
     cells, and the words placed in no cell or in two cells (MYK-S6-22).
 
+    A word between two row boxes goes to the one-position cell box the model drew around it (:func:`_claim_gap_words`).
     A model row holding a title line and the line under it is cut between them, the title a merged cell over its
     columns (:func:`_printed_rows`). A row holding two printed rows of values is cut in two (:func:`split_rows`).
     A spanning cell the model drew twice
@@ -68,6 +69,7 @@ def place_words(
             for j, column in enumerate(columns):
                 if centre_inside(word, (column[0], row[1], column[2], row[3])):
                     cells[i][j].append(word)
+    _claim_gap_words(rows, columns, spans, words, cells)
     plan = split_rows(cells)
     text = [[join_words(in_band(cell, band)) for cell in cells[i]] for i, band in plan]
     spans = [span for span in _one_box_per_cell(rows, columns, spans, words, cells)
@@ -127,6 +129,29 @@ def _covered(span: Box, rows: list[Box], columns: list[Box], cells: list[list[li
         if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5
         and (not cells[i][j] or any(centre_inside(w, span) for w in cells[i][j]))
     ]  # fmt: skip
+
+
+def _claim_gap_words(
+    rows: list[Box], columns: list[Box], spans: list[Box], words: list[Word], cells: list[list[list[Word]]]
+) -> None:
+    """Put each word lying between two row boxes into the cell whose model box holds it, when that box covers one grid
+    position only (the cell's real extent; a box over several is a merged cell and takes its words itself).
+
+    Census p. 15: the row box holds a header's first line, each cell's box the whole two-line band; the second line
+    lay between two row boxes, in no cell. A word no box claims stays in no cell (N38).
+    """
+    in_rows = {id(w) for row in cells for cell in row for w in cell}
+    for span in spans:
+        covered = [(i, j) for i, row in enumerate(rows) for j, column in enumerate(columns)
+                   if _covered_share(span, (column[0], row[1], column[2], row[3])) > 0.5]  # fmt: skip
+        if len(covered) != 1:
+            continue
+        i, j = covered[0]
+        column = columns[j]
+        for word in words_inside(words, span):
+            if id(word) not in in_rows and column[0] <= word.centre[0] < column[2]:
+                cells[i][j].append(word)
+                in_rows.add(id(word))
 
 
 def _printed_rows(rows: list[Box], columns: list[Box], words: list[Word]) -> tuple[list[Box], list[Box]]:
