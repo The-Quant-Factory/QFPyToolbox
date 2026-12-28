@@ -22,7 +22,7 @@ from __future__ import annotations
 import dataclasses
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from qfpytoolbox.pdf.words import Word
@@ -123,14 +123,18 @@ def merge_reread(layer_words: list[Word], ocr_words: list[Word]) -> list[Word]:
 
     - OCR words splitting one stretched text-layer word (its ``raw`` holds tatweel) are not taken: OCR reads the
       stretch as a gap and loses letters there; the text-layer word stays.
+    - An Arabic letter drawn with no width inside one text-layer word is part of it, at its end when nearer the
+      word's left edge, else at its start, when an OCR word over it reads the joined letters (questionnaire p. 5:
+      "ينتم" and its final "ي"; not p. 4's "الحالى" and a second "ي").
     - An OCR word covering several whole text-layer words (no damaged word, no glyph without width, a space of at
-      least :data:`_WORD_GAP` heights between each) whose letters, joined, are its own keeps the text layer's words
-      (OCR glued them), marked as read again.
+      least :data:`_WORD_GAP` heights between each) keeps the text layer's words (OCR glued them), marked as read
+      again; OCR's letters are not taken either (questionnaire p. 5: "(لا ينتمي" read "(الاينتمي").
     - An OCR word keeps the punctuation the text layer printed around the words it replaces (brackets).
     - One OCR word over one sound text-layer word (no other OCR word over it), reading a strict part of its letters,
       is not taken: OCR lost them (Repères p. 2: "(بمليون" read "(مليون", "الرصيد" read "د"; 134 such words on
       three Arabic files, against 550 damaged words mended).
     """
+    layer_words = _with_widthless_letters_joined(layer_words, ocr_words)
     replaceable = [w for w in layer_words if _has_arabic_letter(w.text) and not any(c.isdigit() for c in w.text)]
     replaceable_ids = {id(word) for word in replaceable}
     kept = [word for word in layer_words if id(word) not in replaceable_ids]
@@ -172,13 +176,45 @@ def merge_reread(layer_words: list[Word], ocr_words: list[Word]) -> list[Word]:
             right.x0 - left.x1 >= _WORD_GAP * max(left.height, right.height)
             for right, left in zip(ordered, ordered[1:], strict=False)
         )  # whole words, not the pieces of one
-        if len(ordered) >= 2 and whole and "".join(w.text for w in ordered) == candidate.text.replace(" ", ""):
+        if len(ordered) >= 2 and whole:
             taken += [dataclasses.replace(word, reread="ocr") for word in ordered]
         else:
             text = _with_edges(candidate.text, ordered[0].text, ordered[-1].text)
             taken.append(dataclasses.replace(candidate, text=text, reread="ocr"))
         replaced.update(id(word) for word in ordered)
     return [word for word in layer_words if id(word) not in replaced] + taken
+
+
+def _with_widthless_letters_joined(words: list[Word], ocr_words: Sequence[Word]) -> list[Word]:
+    """Return words with each Arabic letter drawn with no width joined to the one word whose box holds it, where an
+    OCR word over that word reads the joined letters (questionnaire: some such glyphs are a second copy of a final
+    letter, "الحالى" and "ي", and joined would make "الحالىي")."""
+    out = list(words)
+    for glyph in [w for w in words if w.width < 0.5 and _has_arabic_letter(w.text) and len(w.text) == 1]:
+        hosts = [
+            w
+            for w in out
+            if w is not glyph
+            and w.width >= 0.5
+            and w.x0 <= glyph.x0 <= w.x1
+            and min(w.bottom, glyph.bottom) - max(w.top, glyph.top) > 0.5 * glyph.height
+        ]
+        if len(hosts) != 1:
+            continue
+        host = hosts[0]
+        at_end = glyph.x0 - host.x0 < host.x1 - glyph.x0  # right to left: the left edge ends the word
+        text = host.text + glyph.text if at_end else glyph.text + host.text
+        if not any(_letters(text) in _letters(ocr.text) for ocr in ocr_words if _covers(ocr, host)):
+            continue
+        raw = " ".join(filter(None, [host.raw or host.text, glyph.raw or glyph.text]))
+        out[out.index(host)] = dataclasses.replace(host, text=text, raw=raw)
+        out.remove(glyph)
+    return out
+
+
+def _letters(text: str) -> str:
+    """Return a text's letters only."""
+    return "".join(c for c in text if c.isalpha())
 
 
 def _lost_letters(ocr: Word, layer: Word) -> bool:

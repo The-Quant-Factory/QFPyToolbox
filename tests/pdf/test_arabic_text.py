@@ -129,3 +129,35 @@ def test_a11_ocr_still_mends_damaged_words_and_splits_glued_ones() -> None:
     ocr = [Word("الأهداف", 300, 100, 340, 112), Word("كمبيوتر", 200, 100, 232, 112), Word("جهاز", 234, 100, 260, 112),
            Word("المؤسسات", 100, 100, 150, 112)]  # fmt: skip
     assert sorted(w.text for w in merge_reread(layer, ocr)) == sorted(["الأهداف", "كمبيوتر", "جهاز", "المؤسسات"])
+
+
+def test_a12_ocr_gluing_two_sound_words_keeps_them_and_their_widthless_letter() -> None:
+    """Questionnaire p. 5: the text layer has "(لا" and "ينتم" a space apart, and the final "ي" of "ينتمي" drawn with
+    no width inside "ينتم". OCR read one word, "(الاينتمي". A glyph with no width inside one word is part of that word
+    (at its end when nearer the word's left edge); one OCR word over two whole sound words glued them: the text
+    layer's words stay, letters differing or not."""
+    layer = [Word("(لا", 464.3, 695.4, 474.6, 707.4), Word("ينتم", 441.0, 695.4, 462.0, 707.4),
+             Word("ي", 445.0, 695.4, 445.0, 707.4)]  # fmt: skip
+    ocr = [Word("(الاينتمي", 440.5, 695.0, 475.0, 707.8)]
+    merged = merge_reread(layer, ocr)
+    assert sorted(w.text for w in merged) == sorted(["(لا", "ينتمي"])
+    assert all(w.reread == "ocr" for w in merged)
+
+
+def test_a12_a_widthless_letter_is_joined_only_when_ocr_reads_the_joined_word() -> None:
+    """Questionnaire p. 4: "الحالى" and a "ي" with no width at its end; OCR read "الحالي". Joined, "الحالىي" is no
+    word OCR read: nothing is joined, OCR's word is taken as before. Same for "لتلقي" and a widthless "ر"."""
+    layer = [Word("الحالى", 300.0, 100.0, 330.0, 112.0), Word("ي", 301.0, 100.0, 301.0, 112.0)]
+    assert [w.text for w in merge_reread(layer, [Word("الحالي", 299.5, 99.5, 330.5, 112.5)])] == ["الحالي"]
+    layer = [Word("لتلقي", 300.0, 100.0, 330.0, 112.0), Word("ر", 314.0, 100.0, 314.0, 112.0)]
+    assert [w.text for w in merge_reread(layer, [Word("لتلقي", 299.5, 99.5, 330.5, 112.5)])] == ["لتلقي"]
+
+
+def test_a12_a_widthless_letter_nearer_the_right_edge_starts_the_word() -> None:
+    layer = [Word("نتمي", 441.0, 695.4, 462.0, 707.4), Word("ي", 460.0, 695.4, 460.0, 707.4)]
+    assert [w.text for w in merge_reread(layer, [Word("ينتمي", 440.0, 695.0, 463.0, 707.8)])] == ["ينتمي"]
+
+
+def test_a12_with_no_ocr_word_over_it_a_widthless_letter_stays_apart() -> None:
+    layer = [Word("نتمي", 441.0, 695.4, 462.0, 707.4), Word("ي", 460.0, 695.4, 460.0, 707.4)]
+    assert sorted(w.text for w in merge_reread(layer, [])) == ["نتمي", "ي"]
