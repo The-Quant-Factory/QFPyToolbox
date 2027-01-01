@@ -32,7 +32,8 @@ class PdfExtractionParameters(iParameters):
     layout_model:
         ``"heron"`` (default) or ``"egret"``.
     page_parse_seconds:
-        Time limit of the text-layer parser on one page; a slower page is read with pdfium instead.
+        Time limit of the text-layer parser on one page; a slower page is tried once more with three times the
+        limit, then read with pdfium.
     file_seconds:
         Time budget of one file; pages not reached in time are marked ``skipped`` and the result is not cached.
     """

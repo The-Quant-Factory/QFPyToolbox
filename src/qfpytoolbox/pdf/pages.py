@@ -147,6 +147,7 @@ def _page_words(context: PageContext, page_number: int, result: PageResult, imag
         result.review_reasons.append("font glyph names in the text layer decoded")
     if page_number in context.layer.fallback_pages:
         result.words_from = "pdf_text (pdfium)"
+        result.review_reasons.append("text layer read with pdfium (docling-parse too slow): words may be missing")
     if legible_chars(words) < MIN_TEXT_CHARS:
         found = _ocr_words(context, page_number, result, image, scale)
         if found:
