@@ -173,7 +173,7 @@ def test_a_layout_runner_gives_the_same_document_and_is_recorded(extractor, pdf_
     assert there.pipeline["layout_runner"] == "echo" and "layout_runner" not in here.pipeline
 
 
-def test_a_page_whose_runner_stops_is_marked_failed(pdf_file) -> None:
+def test_a_page_whose_runner_stops_is_marked_failed(extractor, pdf_file) -> None:  # extractor: skips without models
     def stopped(pixels):
         raise ConnectionError("no answer")
 
