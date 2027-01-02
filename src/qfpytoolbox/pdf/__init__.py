@@ -17,12 +17,14 @@ from __future__ import annotations
 
 from qfpytoolbox.pdf.document import ExtractedDocument, table_frame, to_markdown
 from qfpytoolbox.pdf.extractor import PdfExtractor, PdfRejected, extract_pdf
+from qfpytoolbox.pdf.layout import LayoutRunner
 from qfpytoolbox.pdf.pages import PageResult
 from qfpytoolbox.pdf.parameters import DEFAULT_MAX_FILE_BYTES, PdfExtractionParameters
 
 __all__ = [
     "DEFAULT_MAX_FILE_BYTES",
     "ExtractedDocument",
+    "LayoutRunner",
     "PageResult",
     "PdfExtractionParameters",
     "PdfExtractor",

@@ -3,6 +3,9 @@
 Docling's layout model (Heron, an RT-DETRv2 detector, or Egret) finds the regions; Docling's figure classifier
 (an EfficientNet) says what each picture is (bar chart, photograph, a table pasted as an image...). Boxes are in PDF
 points, top-left origin, like the words.
+
+The layout model can run elsewhere (another program, a card this process does not see): a ``LayoutRunner`` is given
+the model's input pixels and answers its detections; its weights are then not loaded here.
 """
 
 from __future__ import annotations
@@ -10,12 +13,14 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any, Protocol
 
 from qfpytoolbox.pdf.geometry import Box, box_overlap_area, group_lines, split_phrases, words_inside
 from qfpytoolbox.pdf.models import PinnedModel
 from qfpytoolbox.pdf.words import Word
 
-__all__ = ["CHART_KINDS", "LayoutDetector", "Region", "merge_duplicates", "region_content", "split_side_by_side"]
+__all__ = ["CHART_KINDS", "LayoutDetector", "LayoutRunner", "Region", "merge_duplicates", "region_content",
+           "split_side_by_side"]  # fmt: skip
 
 CHART_KINDS = frozenset({"bar_chart", "line_chart", "pie_chart", "scatter_plot", "box_plot"})
 _VALUE = re.compile(r"^[-+−–(]?\d[\d\s.,]*\)?%?$")
@@ -37,22 +42,42 @@ def _area(box: Sequence[float]) -> float:
     return max((box[2] - box[0]) * (box[3] - box[1]), 1e-6)
 
 
+class LayoutRunner(Protocol):
+    """Runs the layout model in place of this process: the same model, exported.
+
+    Called with the model's input, a uint8 array ``(3, height, width)`` (RGB, already resized), it returns an array
+    of one row a detection: label number, score, then left, top, right, bottom as shares of the image (0 to 1).
+    ``name`` says what ran the model; it is recorded in the result's pipeline, and in the cache's key.
+    """
+
+    name: str
+
+    def __call__(self, pixels: Any) -> Any:
+        """Return the detections of one page."""
+
+
 class LayoutDetector:
     """Find a page's regions from its render: ``detect(image, scale)``."""
 
-    def __init__(self, layout: PinnedModel, figures: PinnedModel, device: str, threshold: float = 0.5) -> None:
-        """Load the layout model and the figure classifier at their pinned revisions."""
+    def __init__(self, layout: PinnedModel, figures: PinnedModel, device: str, threshold: float = 0.5,
+                 runner: LayoutRunner | None = None) -> None:  # fmt: skip
+        """Load the layout model (not with a ``runner``) and the figure classifier at their pinned revisions."""
         import torch  # noqa: PLC0415
         from transformers import (  # noqa: PLC0415
+            AutoConfig,
             AutoImageProcessor,
             AutoModelForImageClassification,
             AutoModelForObjectDetection,
         )
 
-        self.torch, self.device, self.threshold = torch, device, threshold
+        self.torch, self.device, self.threshold, self.runner = torch, device, threshold, runner
         self.processor = AutoImageProcessor.from_pretrained(layout.name, revision=layout.revision)
-        self.model = AutoModelForObjectDetection.from_pretrained(layout.name, revision=layout.revision)
-        self.model = self.model.to(device).eval()
+        if runner is None:
+            self.model = AutoModelForObjectDetection.from_pretrained(layout.name, revision=layout.revision)
+            self.model = self.model.to(device).eval()
+            self.labels = self.model.config.id2label
+        else:
+            self.labels = AutoConfig.from_pretrained(layout.name, revision=layout.revision).id2label
         self.figure_processor = AutoImageProcessor.from_pretrained(figures.name, revision=figures.revision)
         self.figures = AutoModelForImageClassification.from_pretrained(figures.name, revision=figures.revision)
         self.figures = self.figures.to(device).eval()
@@ -60,24 +85,36 @@ class LayoutDetector:
     def detect(self, image, scale: float) -> list[Region]:
         """Return the regions of a page rendered at ``scale`` pixels per point, top to bottom."""
         image = image.convert("RGB")
-        inputs = self.processor(images=image, return_tensors="pt").to(self.device)
-        with self.torch.no_grad():
-            outputs = self.model(**inputs)
-        found = self.processor.post_process_object_detection(
-            outputs, threshold=self.threshold, target_sizes=[(image.height, image.width)]
-        )[0]
-        labels = self.model.config.id2label
+        found = self._detections(image) if self.runner is None else self._detections_elsewhere(image)
         regions = [
-            Region(labels[int(label)], tuple(value / scale for value in box), float(score))
-            for label, box, score in zip(
-                found["labels"].tolist(), found["boxes"].tolist(), found["scores"].tolist(), strict=False
-            )
+            Region(self.labels[label], tuple(value / scale for value in box), score) for label, box, score in found
         ]
         regions = _drop_nested(regions)
         for region in regions:
             if region.label == "picture":
                 region.kind = self.classify(image.crop(tuple(int(value * scale) for value in region.box)))
         return sorted(merge_duplicates(regions), key=lambda region: (region.box[1], region.box[0]))
+
+    def _detections(self, image) -> list[tuple[int, list[float], float]]:
+        """Return the layout model's detections over the threshold: label number, box in pixels, score."""
+        inputs = self.processor(images=image, return_tensors="pt").to(self.device)
+        with self.torch.no_grad():
+            outputs = self.model(**inputs)
+        found = self.processor.post_process_object_detection(
+            outputs, threshold=self.threshold, target_sizes=[(image.height, image.width)]
+        )[0]
+        return list(zip(found["labels"].tolist(), found["boxes"].tolist(), found["scores"].tolist(), strict=False))
+
+    def _detections_elsewhere(self, image) -> list[tuple[int, list[float], float]]:
+        """Return the same from the runner, which scales the pixels itself (an exported model takes 0 to 255)."""
+        pixels = self.processor(images=image, return_tensors="np", do_rescale=False)["pixel_values"][0]
+        rows = self.runner(pixels.round().clip(0, 255).astype("uint8")).tolist()
+        size = (image.width, image.height, image.width, image.height)
+        return [
+            (int(label), [share * side for share, side in zip(box, size, strict=True)], score)
+            for label, score, *box in rows
+            if score > self.threshold
+        ]
 
     def classify(self, crop) -> str:
         """Return the figure classifier's label for a picture crop."""

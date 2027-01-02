@@ -137,3 +137,48 @@ def test_wrong_arabic_character_map_is_read_again_and_numbers_kept(extractor, co
     assert not {"أهداؾ", "تحدٌد"} & _page_words(document, 3)
     text = " ".join(document.elements.loc[document.elements["page"] == 8, "text"])
     assert all(number in text for number in ("-0,09", "0,13", "1,14", "2,06", "4,40"))
+
+
+class EchoRunner:
+    """A layout runner that runs the package's own model, and counts its pages."""
+
+    name = "echo"
+
+    def __init__(self, detector) -> None:
+        self.detector, self.pages = detector, 0
+
+    def __call__(self, pixels):
+        """Return the model's best detections, boxes as shares of the image."""
+        import numpy as np
+
+        self.pages += 1
+        torch = self.detector.torch
+        assert pixels.dtype == np.uint8 and pixels.shape[0] == 3
+        with torch.no_grad():
+            outputs = self.detector.model(pixel_values=torch.from_numpy(pixels[None] / np.float32(255)))
+        found = self.detector.processor.post_process_object_detection(outputs, threshold=0.1, target_sizes=[(1, 1)])[0]
+        return np.column_stack([found["labels"], found["scores"], found["boxes"]])
+
+
+def test_a_layout_runner_gives_the_same_document_and_is_recorded(extractor, pdf_file) -> None:
+    source = pdf_file([paragraph_page()])
+    extractor.parameters.pages = None
+    here = extractor.extract(source)
+    runner = EchoRunner(extractor.models.layout_detector())
+    elsewhere = PdfExtractor(PdfExtractionParameters(device="cpu"), layout_runner=runner)
+    there = elsewhere.extract(source)
+    assert runner.pages == 1
+    assert not hasattr(elsewhere.models.layout_detector(), "model")  # its weights are not loaded
+    assert there.elements["text"].tolist() == here.elements["text"].tolist()
+    assert there.pipeline["layout_runner"] == "echo" and "layout_runner" not in here.pipeline
+
+
+def test_a_page_whose_runner_stops_is_marked_failed(extractor, pdf_file) -> None:  # extractor: skips without models
+    def stopped(pixels):
+        raise ConnectionError("no answer")
+
+    stopped.name = "stopped"
+    document = PdfExtractor(PdfExtractionParameters(device="cpu"), layout_runner=stopped).extract(
+        pdf_file([paragraph_page()])
+    )
+    assert document.pages["kind"].tolist() == ["failed"]

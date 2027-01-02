@@ -243,6 +243,7 @@ write_dataset("out/report", document)          # three Arrow tables and a JSON f
 
 Values always come from the PDF's own words (or OCR word boxes for scans); the models only find where things are.
 Arabic text layers broken by a font's map to Unicode are measured page by page, and their Arabic words read again by OCR.
+`PdfExtractor(parameters, layout_runner=...)` runs the page layout model elsewhere, a graphics card that only another program sees for example (`LayoutRunner`).
 Files over 5 MiB or 2000 pages are refused by default (`max_file_bytes`, `max_pages`).
 
 ---

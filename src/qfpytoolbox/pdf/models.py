@@ -122,6 +122,7 @@ class PdfModels:
 
     device: str
     layout: PinnedModel
+    layout_runner: Any = None  # a LayoutRunner (layout.py): the layout model run elsewhere
     threads: int = field(default_factory=cpu_budget)
     _loaded: dict[str, Any] = field(default_factory=dict, repr=False)
 
@@ -136,7 +137,9 @@ class PdfModels:
         if "layout" not in self._loaded:
             from qfpytoolbox.pdf.layout import LayoutDetector  # noqa: PLC0415
 
-            self._loaded["layout"] = LayoutDetector(self.layout, FIGURE_CLASSIFIER, self.device)
+            self._loaded["layout"] = LayoutDetector(
+                self.layout, FIGURE_CLASSIFIER, self.device, runner=self.layout_runner
+            )
         return self._loaded["layout"]
 
     def table_structure(self):
@@ -166,4 +169,5 @@ class PdfModels:
             "figure_classifier": FIGURE_CLASSIFIER.describe(),
             "table_structure": TABLE_STRUCTURE.describe(),
             "ocr": "RapidOCR (PP-OCR); EasyOCR English for Arabic digits",
+            **({"layout_runner": self.layout_runner.name} if self.layout_runner is not None else {}),
         }

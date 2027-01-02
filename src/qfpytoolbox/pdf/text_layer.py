@@ -2,7 +2,8 @@
 
 docling-parse gives the best words, but it can hang on some files (a World Bank report's page 6 never returns) and,
 being native code, could crash. It therefore runs in a child process with a time limit per page; a page that times
-out, or a crash, is read with pdfium instead. Every page then goes through the clean-up in
+out, or a crash, is tried once more, alone and with more time (a busy or paused computer makes any page slow), then
+read with pdfium, which can lose a table's words. Every page then goes through the clean-up in
 :mod:`~qfpytoolbox.pdf.text_cleanup`, digits docling-parse reversed in Arabic words are restored from pdfium's text,
 and words with broken glyphs are repaired from the document's own vocabulary.
 
@@ -30,6 +31,8 @@ GLYPH_NAME = re.compile(
     r"(?<![A-Za-z])(?:u[0-9A-Fa-f]{4,}|uni[0-9A-Fa-f]{4,}|ar[A-Z][A-Za-z]{3,}|[A-Za-z]+CCMP|glyph\d+)"
 )
 _STARTUP_SECONDS = 30.0  # the child's start, docling-parse's import and the document's load
+_RETRY_TIMES = 3  # a second try's time, in page limits
+_RETRY_BUDGET_TIMES = 10  # and all the second tries' of a file: pages that always hang must not hold it
 
 
 @dataclass
@@ -163,15 +166,30 @@ def _docling_words(path: str, page_numbers: list[int], page_seconds: float) -> t
     return raw, failed
 
 
+def _retried(path: str, failed: list[int], page_seconds: float) -> dict[int, list]:
+    """Return the raw words of the failed pages that a second try reads, each in a process of its own."""
+    raw: dict[int, list] = {}
+    deadline = time.monotonic() + _RETRY_BUDGET_TIMES * page_seconds
+    for page_number in failed:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        raw.update(_docling_words(path, [page_number], min(_RETRY_TIMES * page_seconds, left))[0])
+    return raw
+
+
 def read_text_layer(path: str, page_numbers: list[int], page_seconds: float = 30.0) -> TextLayer:
     """Return the cleaned text layer of ``page_numbers`` (1-based) of the PDF at ``path``.
 
-    Each page gets at most ``page_seconds`` in docling-parse; slower pages are read with pdfium.
+    Each page gets at most ``page_seconds`` in docling-parse, then a second try with more; pages that fail both are
+    read with pdfium (``fallback_pages``).
     """
     import pypdfium2  # noqa: PLC0415
 
     started = time.monotonic()
-    raw, failed = _docling_words(path, page_numbers, page_seconds)
+    raw, slow = _docling_words(path, page_numbers, page_seconds)
+    raw.update(_retried(path, slow, page_seconds))
+    failed = [number for number in slow if number not in raw]
     layer = TextLayer(words={}, fallback_pages=failed)
     with pypdfium2.PdfDocument(path) as document:
         for page_number in page_numbers:
@@ -181,8 +199,10 @@ def read_text_layer(path: str, page_numbers: list[int], page_seconds: float = 30
                 layer.glyph_names[page_number] = decoded
         if any(BROKEN_GLYPH in word.text for words in layer.words.values() for word in words):
             _repair_broken_glyphs(layer, document)
+    if len(failed) < len(slow):
+        layer.notes.append(f"pages read at the second try: {[number for number in slow if number in raw]}")
     if failed:
-        layer.notes.append(f"pages read with pdfium after docling-parse took over {page_seconds:g} s: {failed}")
+        layer.notes.append(f"pages read with pdfium, docling-parse too slow ({page_seconds:g} s) or failed: {failed}")
     layer.notes.append(f"text layer read in {time.monotonic() - started:.1f} s")
     return layer
 

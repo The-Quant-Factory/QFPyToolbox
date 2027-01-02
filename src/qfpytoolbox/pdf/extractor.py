@@ -26,6 +26,7 @@ import pandas as pd
 from qfpytoolbox.pdf.arabic_damage import ArabicDamage, arabic_damage
 from qfpytoolbox.pdf.assembly import assemble
 from qfpytoolbox.pdf.document import ExtractedDocument, build_document
+from qfpytoolbox.pdf.layout import LayoutRunner
 from qfpytoolbox.pdf.models import LAYOUT_MODELS, PdfModels, resolve_device
 from qfpytoolbox.pdf.orientation import page_text_angle, scan_angle_and_script, upright_copy
 from qfpytoolbox.pdf.pages import MIN_TEXT_CHARS, SCALE, PageContext, PageResult, legible_chars, read_page, render_scale
@@ -83,8 +84,13 @@ def _file_sha256(path: str) -> str:
 class PdfExtractor:
     """Reads PDFs with one set of models, loaded on first use and kept."""
 
-    def __init__(self, parameters: PdfExtractionParameters | None = None) -> None:
-        """Keep the settings; the models load on first use."""
+    def __init__(self, parameters: PdfExtractionParameters | None = None, *,
+                 layout_runner: LayoutRunner | None = None) -> None:  # fmt: skip
+        """Keep the settings; the models load on first use. ``layout_runner`` runs the layout model elsewhere.
+
+        A page whose runner raises is marked failed like any other: the caller checks its runner after a file.
+        """
+        self.layout_runner = layout_runner
         self.parameters = parameters or PdfExtractionParameters()
         self._models: PdfModels | None = None
 
@@ -93,7 +99,7 @@ class PdfExtractor:
         """The models (loaded lazily, each on first use)."""
         if self._models is None:
             device = resolve_device(self.parameters.device)
-            self._models = PdfModels(device, LAYOUT_MODELS[self.parameters.layout_model])
+            self._models = PdfModels(device, LAYOUT_MODELS[self.parameters.layout_model], self.layout_runner)
         return self._models
 
     # -- public ------------------------------------------------------------------------------------------------
